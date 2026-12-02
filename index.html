@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-1SbYolB4/mxIDQlc/GSODzSMoTdFixvFffeHjp55anc='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://server.arcgisonline.com; connect-src 'self' http: https://server.arcgisonline.com; font-src 'self'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-2xKDDMKpHQDEZk3bT3P0i7m/E0rKt97CiHhhmzB8xwg='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://server.arcgisonline.com; connect-src 'self' http: https://server.arcgisonline.com; font-src 'self'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#FFFFFF">
 <meta name="mobile-web-app-capable" content="yes">
@@ -513,7 +513,7 @@ const TIPOS = [
    desc:"Planta baixa/dominada que a máquina não alcança; emite pendão depois"},
   {c:"TC",  nome:"Toco",       longo:"Toco",
    desc:"Pendão cortado pela metade que segue liberando pólen"},
-  {c:"PSE", nome:"Engaiolado", longo:"Pendão sob espiga (engaiolado)",
+  {c:"PSE", nome:"Engaiolado", longo:"Pendão sobre espiga (engaiolado)",
    desc:"Pendão cortado que ficou preso nas folhas acima da espiga — libera pólen por ~5 dias"},
 ];
 const COD_TIPOS = TIPOS.map(t => t.c);
@@ -589,6 +589,8 @@ const LARGURA_BLOCO = 4.5;
    da licença de celular, e ficam guardadas neste aparelho CIFRADAS com uma chave dele (etapa 20). Antes de receber os campos do PC, o app conta e
    calcula os percentuais, mas não classifica ("Sem regras"). */
 let PONTOS_POR_AREA = null, CLASSES = null, ER_MINIMO = null, ESTIGMA_SECO_FIM = null, PENDAO_TIRADO_META = null;
+/* v2.5 (01/12): check antes de encerrar o campo — N inspeções seguidas com P.T. ≥ meta e E.R. < limite */
+let ENCERRAR_N = null, ENCERRAR_PT = null, ENCERRAR_ER = null;    /* vêm do PC, com as outras regras */
 let NOTA_DESP_LINHAS = null, NOTA_DESP_COLUNAS = null, NOTA_DESP = null, NOTA_ATIP_LINHAS = null, NOTA_ATIP = null;
 let NOTA_ROGUE_HA = null, NOTA_FEMEA_HA = null, COINC_FEMEA = null, COINC_POLINIZADOR = null;
 let CURVA_QUEDA = null, CURVA_PICO_MIN_ER = null, CURVA_PICO_MIN_MP = null, ER_ENTRADA_QUEDA = null;
@@ -605,6 +607,9 @@ function aplicarRegras(r){
   if (CLASSES) CLASSES.forEach((c, i) => { CLASSE_CSS[c[0]] = CSS_NIVEL[Math.min(i, 3)]; });
   ER_MINIMO = ok ? Number(r.erMinimo) : null; ESTIGMA_SECO_FIM = ok ? Number(r.estigmaSecoFim) : null;
   PENDAO_TIRADO_META = ok ? Number(r.pendaoTiradoMeta) : null;
+  const temEnc = ok && r.encerrarN != null && r.encerrarPt != null && r.encerrarEr != null;
+  ENCERRAR_N = temEnc ? Number(r.encerrarN) : null; ENCERRAR_PT = temEnc ? Number(r.encerrarPt) : null;
+  ENCERRAR_ER = temEnc ? Number(r.encerrarEr) : null;
   NOTA_DESP_LINHAS = ok ? r.notaDespLinhas.map(I) : null; NOTA_DESP_COLUNAS = ok ? r.notaDespColunas.map(I) : null;
   NOTA_DESP = ok ? r.notaDesp : null; NOTA_ATIP_LINHAS = ok ? r.notaAtipLinhas.map(I) : null; NOTA_ATIP = ok ? r.notaAtip : null;
   NOTA_ROGUE_HA = ok ? r.notaRogueHa.map(x => [I(x[0]), x[1]]) : null; NOTA_FEMEA_HA = ok ? r.notaFemeaHa.map(x => [I(x[0]), x[1]]) : null;
@@ -634,7 +639,7 @@ const ACAO_TIPO = {
   PM:"plantas médias — ajustar a altura de corte/arranque da máquina",
   PB:"plantas baixas (dominadas) — repasse MANUAL, a máquina não alcança",
   TC:"tocos — pendão cortado pela metade; arrancar o restante (manual)",
-  PSE:"pendões engaiolados (sob espiga) — retirar os pendões presos nas folhas, liberam pólen por ~5 dias"};
+  PSE:"pendões engaiolados (sobre espiga) — retirar os pendões presos nas folhas, liberam pólen por ~5 dias"};
 
 /* =================================================== números como no Python */
 /* Formata com `casas` decimais arredondando como o Python (empate exato vai para o par:
@@ -1010,8 +1015,14 @@ function recomendacoes(ctx){
                        "fêmea e macho; enviar fotos para a Qualidade.");
   if (er != null) r.push("Estigma receptivo " + fmtPct(er, 2) + " — " + fase.texto.toLowerCase() +
                          (fase.detalhe ? " (" + fase.detalhe + ")" : "") + ".");
-  if (fase.codigo === "final") r.push("Encerrar as inspeções quando ≥ " + ESTIGMA_SECO_FIM + "% de estigma seco e " +
+  const chk = checkEncerramento(ctx);         /* v2.5 (01/12): check antes de encerrar o campo */
+  if (chk.sem && fase.codigo === "final") r.push("Encerrar as inspeções quando ≥ " + ESTIGMA_SECO_FIM + "% de estigma seco e " +
                                       fmtPct(PENDAO_TIRADO_META, 1) + " de pendão tirado (exceto problema de coincidência).");
+  if (chk.apto) r.push("Check de encerramento OK: " + chk.regra + " (P.T. nas nº " + chk.numeros.join(", ") + "; E.R. hoje " + fmtPct(chk.er, 2) + ") — o campo pode ser encerrado.");
+  else if (!chk.sem && (fase.codigo === "final" || chk.atual))
+    r.push("Antes de encerrar o campo: " + chk.regra + " — P.T. ≥ " + fmtPct(ENCERRAR_PT, 1) + " em " + Math.min(chk.ok, ENCERRAR_N) + " de " + ENCERRAR_N +
+           (chk.numeros.length ? " (nº " + chk.numeros.join(", ") + ")" : "") + ", E.R. hoje " + fmtPct(chk.er, 2) +
+           ". Encerrar também só com ≥ " + ESTIGMA_SECO_FIM + "% de estigma seco (exceto problema de coincidência).");
   const machos = MACHOS.filter(k => met.pct[k] != null).map(k => [k, met.pct[k]]);
   if (machos.length >= 2 && machos.some(x => x[1]) && !fase.final) {
     let menor = machos[0]; machos.forEach(x => { if (x[1] < menor[1]) menor = x; });
@@ -1068,6 +1079,67 @@ function nMsg(v, casas, dec){
   if (t.indexOf(".") >= 0) t = t.replace(/0+$/, "").replace(/\.$/, "");
   return (t || "0").replace(".", dec || ".");
 }
+/* v2.5 (01/12): o porquê na mensagem — o que deu o risco, a coincidência e o check de encerramento */
+const MSG_MOTIVO_TIPOS = {PN:"PLANTA NORMAL", PM:"PLANTA MÉDIA", PB:"PLANTA BAIXA", TC:"PENDÃO TOCO", PSE:"PENDÃO ENGAIOLADO"};
+const MSG_MOTIVO_ATIP = [["RPF","ROGUE NA FÊMEA"],["TPF","TIGUERA NA FÊMEA"],["RPM","ROGUE NO MACHO"],["TPM","TIGUERA NO MACHO"]];
+function fraseLista(a){ a = a.filter(Boolean); return a.length <= 1 ? (a[0] || "") : a.slice(0, -1).join(", ") + " E " + a[a.length - 1]; }
+function motivoRisco(met, d){
+  const cl = met.classe;
+  if (!cl || cl.nivel < 1 || met.ffp == null || !temRegras()) return "";
+  const i = cl.nivel;
+  const iF = indice(met.ffp, CLASSES.map(c => c[1]), 2), iA = indice(met.atip || 0, CLASSES.map(c => c[2]), 3);
+  const partes = [];
+  if (iF === i) partes.push((fraseLista(COD_TIPOS.filter(t => met.pct[t + "P"]).map(t => MSG_MOTIVO_TIPOS[t])) || "PLANTAS") +
+    " POLINIZANDO NA CONTAGEM (P.P " + nMsg(met.ffp, 3, d) + ", ACIMA DE " + nMsg(CLASSES[i - 1][1], 3, d) + ")");
+  if (iA === i && met.atip) partes.push(fraseLista(MSG_MOTIVO_ATIP.filter(x => met.pct[x[0]]).map(x => x[1])) +
+    " POLINIZANDO (" + nMsg(met.atip, 3, d) + ", ACIMA DE " + nMsg(CLASSES[i - 1][2], 3, d) + ")");
+  const nome = cl.nome.toUpperCase().startsWith("RISCO") ? cl.nome : "RISCO " + cl.nome;
+  return partes.length ? "- CAMPO COM " + nome.toUpperCase() + " DEVIDO A " + partes.join(" E ") + "." : "";
+}
+function linhaCoincidencia(ctx, d){
+  const met = ctx.met, machos = MACHOS.map((k, j) => [j + 1, met.pct[k]]).filter(x => x[1] != null);
+  if (met.er == null || !machos.length || !temRegras()) return "";
+  const base = "FÊMEA COM " + nMsg(met.er, 2, d) + "% DE ESTIGMA RECEPTIVO E " + (machos.length > 1 ? "POLINIZADORES" : "POLINIZADOR") +
+    " COM " + fraseLista(machos.map(x => nMsg(x[1], 2, d) + "% (MP" + x[0] + ")")) + " DE PENDÃO POLINIZANDO";
+  const ant = (ctx.historico || []).filter(x => cmpItem(x, ctx.itemAtual) < 0);
+  const R = resumoCampo(ant.concat([ctx.itemAtual]), null, ctx.nPlan);
+  if (R.dataEr50 && R.dataMp50) {
+    let nivel = "";
+    if (R.notaCoinc) {
+      const dd = Math.abs(R.coincDias);
+      nivel = " — NÍVEL " + String(R.coincTxt).toUpperCase() + " (NOTA " + R.notaCoinc + ": " +
+        (dd === 0 ? "FÊMEA E POLINIZADOR PASSARAM DE 50% NO MESMO DIA)" : dd + " DIA" + (dd > 1 ? "S" : "") + " ENTRE A FÊMEA E O POLINIZADOR PASSAREM DE 50%)");
+    } else if (R.coincTxt) nivel = " — NÍVEL NÃO MEDIDO (" + String(R.coincTxt).replace("não medida — ", "").toUpperCase() + ")";
+    if (met.er < ENCERRAR_ER) return "- COINCIDÊNCIA FOI ATINGIDA" + nivel + ".";
+    return "- COINCIDÊNCIA ATINGIDA: " + base + nivel + ".";
+  }
+  const falta = fraseLista([met.er < 50 ? "A FÊMEA" : "", (met.mp || 0) < 50 ? "O POLINIZADOR" : ""]);
+  return "- COINCIDÊNCIA AINDA NÃO ATINGIDA: " + base + " (FALTA " + falta + " CHEGAR A 50%).";
+}
+function checkEncerramento(ctx){
+  /* pelo menos N inspeções (não precisam ser seguidas) com o P.T. das regras e, na de hoje, E.R. abaixo do limite */
+  const R = {ok:0, numeros:[], atual:false, pt: ctx.met.pt, er: ctx.met.er, apto:false, regra:"", sem: ENCERRAR_N == null};
+  if (R.sem) return R;
+  const ant = (ctx.historico || []).filter(x => cmpItem(x, ctx.itemAtual) < 0).sort(cmpItem);
+  ant.concat([ctx.itemAtual]).forEach(x => {
+    const m = x.met;
+    if (m && m.temDados !== false && m.pt != null && m.pt >= ENCERRAR_PT - 1e-9) { R.ok++; R.numeros.push(x.numero); }
+  });
+  R.atual = ctx.met.er != null && ctx.met.er < ENCERRAR_ER;
+  R.apto = R.ok >= ENCERRAR_N && R.atual;
+  R.regra = ENCERRAR_N + " inspeções com P.T. ≥ " + fmtPct(ENCERRAR_PT, 1) + " e E.R. < " + fmtNum(ENCERRAR_ER, 0) + "% na de hoje";
+  return R;
+}
+function linhaEncerramento(chk, liberando, d){
+  if (ENCERRAR_PT == null) return "";
+  const pt = "PT ≥ " + nMsg(ENCERRAR_PT, 2, d) + "%";
+  const er = "ER HOJE " + nMsg(chk.er, 2, d) + "% (" + (chk.atual ? "<" : "≥") + " " + nMsg(ENCERRAR_ER, 2, d) + "%)";
+  const nums = chk.numeros.length ? " (Nº " + fraseLista(chk.numeros.map(String)) + ")" : "";
+  if (chk.apto) return "- CHECK DE ENCERRAMENTO OK: " + chk.ok + " INSPEÇÕES COM " + pt + nums + " E " + er + ". CAMPO PODE SER ENCERRADO.";
+  if (chk.atual || liberando || chk.ok >= ENCERRAR_N)
+    return "- CHECK DE ENCERRAMENTO: " + Math.min(chk.ok, ENCERRAR_N) + " DE " + ENCERRAR_N + " INSPEÇÕES COM " + pt + nums + " E " + er + " — AINDA NÃO ENCERRAR.";
+  return "";
+}
 function mensagemWhatsapp(ctx){
   /* ctx: {insp, campo, met, recTexto, obsTexto, opc} */
   const opc = Object.assign({}, MSG_PADRAO, ctx.opc || {});
@@ -1116,8 +1188,10 @@ function mensagemWhatsapp(ctx){
   L.push.apply(L, fora.length ? ["FORAM ENCONTRADOS NO CAMINHAMENTO:"].concat(fora) : ["SEM OCORRÊNCIAS."]);
   const obs = (ctx.obsTexto || "").trim();
   if (obs) L.push("", "*OBSERVAÇÕES:*", obs);
-  /* v2.4: como no modelo da equipe — a última inspeção do campo avisa que acabou */
-  if (i.situacao === "Liberado" || (ctx.fase && ctx.fase.final)) L.push("", "*INSPEÇÕES FINALIZADAS.*");
+  /* v2.4: como no modelo da equipe — a última inspeção do campo avisa que acabou;
+     v2.5 (01/12): pela curva só com o check de encerramento OK */
+  const chk = checkEncerramento(ctx), liberando = i.situacao === "Liberado";
+  if (liberando || (ctx.fase && ctx.fase.final && chk.apto)) L.push("", "*INSPEÇÕES FINALIZADAS.*");
   let mon = (i.monitoramento || "").trim();
   const stM = statusExtras(i, "m");
   if (!mon) {
@@ -1126,7 +1200,17 @@ function mensagemWhatsapp(ctx){
     else if (irr === false && !stM.length) mon = "OK";
   }
   if (stM.length) mon = mon ? mon + (/\n/.test(mon) ? "\n" : " / ") + stM.join(" / ") : stM.join(" / ");   /* v2.5 */
-  if (mon) { mon = mon.replace(/^\*+|\*+$/g, ""); L.push("", "*STATUS MONITORAMENTO*", /\n/.test(mon) ? mon : "*" + mon + "*"); }
+  /* v2.5 (01/12): o porquê do risco, a coincidência e o check de encerramento, cada um numa linha;
+     o que a pessoa já escreveu não se repete */
+  const ja = semAcentoMaius(mon);
+  const auto = [[motivoRisco(met, d), "DEVIDO"], [linhaCoincidencia(ctx, d), "COINCID"], [linhaEncerramento(chk, liberando, d), "ENCERRA"]]
+    .filter(x => x[0] && ja.indexOf(x[1]) < 0).map(x => x[0]);
+  if (mon || auto.length) {
+    mon = mon.replace(/^\*+|\*+$/g, "");
+    L.push("", "*STATUS MONITORAMENTO*");
+    if (mon) L.push(/\n/.test(mon) ? mon : "*" + mon + "*");
+    auto.forEach((x, k) => { if (mon || k) L.push(""); L.push(x); });
+  }
   if (i.tempo || i.temperatura || i.ventos)
     L.push("", "*CLIMA:*", "TEMPO: " + (i.tempo || "-").toUpperCase(),
            "TEMPERATURA: " + (i.temperatura || "-").toUpperCase(), "VENTOS: " + (i.ventos || "-").toUpperCase());
@@ -5558,6 +5642,7 @@ const RERENDER = ["cfg.apelido", "cfg.erNoTopo", "insp.recomAuto", "cfg.mostrarP
 function aoMudarBind(el, fim){
   const path = el.dataset.b, a = alvoBind(path);
   if (!a) return;
+  const valorAntes = a.obj ? a.obj[a.chave] : undefined;
   if (path === "campo.coord") {
     const v = lerCoord(el.value);
     if (v) { a.raiz.lat = v[0]; a.raiz.lon = v[1]; } else if (!el.value.trim()) { a.raiz.lat = null; a.raiz.lon = null; } else return;
@@ -5566,6 +5651,23 @@ function aoMudarBind(el, fim){
   }
   if (path === "campo.caminho.forma") a.obj.graus = null;
   if (path === "campo.isoTexto") a.raiz.isoEm = Date.now();          /* v2.5 (etapa 21): vale o mais novo */
+  if (path === "insp.situacao" && fim && a.raiz.situacao === "Liberado") {
+    /* v2.5 (01/12): check antes de encerrar o campo (critério das regras que vêm do PC) */
+    const insp = a.raiz, chk = checkEncerramento(contexto(insp));
+    if (!chk.apto && !chk.sem) {
+      const antes = valorAntes === "Liberado" ? "" : (valorAntes || "");
+      insp.situacao = antes; el.value = antes;
+      confirmar("Encerrar o campo", "O campo ainda não tem " + chk.regra + " — P.T. em " + chk.ok + " de " + ENCERRAR_N +
+        (chk.numeros.length ? " (nº " + chk.numeros.join(", ") + ")" : "") + ", E.R. hoje " + fmtPct(chk.er, 2) + "." +
+        " Marcar como Liberado mesmo assim?", "Marcar Liberado", true).then(ok => {
+        if (!ok) return;
+        insp.situacao = "Liberado";
+        tocar(insp); salvar(); render();
+      });
+      return;
+    }
+    if (chk.apto) aviso("Check de encerramento OK: " + chk.regra + ".", null, 5000);
+  }
   if (path === "campo.codigo") { a.raiz.codigo = fim ? normContrato(a.raiz.codigo) : String(a.raiz.codigo).toUpperCase().trimStart(); if (fim) el.value = a.raiz.codigo; }
   if (path === "campo.gleba") { a.raiz.gleba = fim ? normGleba(a.raiz.gleba) : String(a.raiz.gleba).toUpperCase().trim(); if (fim) el.value = a.raiz.gleba; }
   if (path === "insp.numero" && fim) {
