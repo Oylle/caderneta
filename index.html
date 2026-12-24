@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-8RhqkvQatCYTzGP5s0/gHqqQZGxzPrlC2PbYhNXrQ5M='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://server.arcgisonline.com; connect-src 'self' http: https://server.arcgisonline.com; font-src 'self'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-u9EeBupyOaLkqPcAtGJxZmQYrBiH8MwFJG8zdPU/GSo='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://server.arcgisonline.com; connect-src 'self' http: https://server.arcgisonline.com; font-src 'self'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#FFFFFF">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2201,6 +2201,9 @@ function normalizarCampo(c){
   n.caminho = Object.assign({forma:"", graus:null, espelho:false}, n.caminho || {});
   if (!Array.isArray(n.historico)) n.historico = [];
   if (n.limite && !Array.isArray(n.limite)) n.limite = null;
+  /* a 2.5.1 guardou os dias marcados no mapa em c.plantio, que é a data do plantio da fêmea: cada um no seu lugar */
+  if (Array.isArray(n.plantio)) { const ja = new Set((n.plantioDias || []).map(t => t.id)); n.plantioDias = (n.plantioDias || []).concat(n.plantio.filter(t => t && t.id && !ja.has(t.id))); n.plantio = ""; }
+  if (!Array.isArray(n.plantioDias)) n.plantioDias = [];
   return n;
 }
 function normalizarInsp(i){
@@ -2797,7 +2800,7 @@ function pacoteParaPC(soNovas, lista){
   const insps = lista || (soNovas ? inspsParaEnviar() : DB.inspecoes.filter(i => !i.exemplo));
   const ids = new Set(insps.map(i => i.campoId));
   /* v2.4: as glebas divididas aqui vão junto (com o limite de cada uma), mesmo sem inspeção nova */
-  const campos = DB.campos.filter(c => !c.exemplo && (ids.has(c.id) || !soNovas || (c.gleba && c.divisao && c.divisao.origem === "celular") || (c.plantio || []).some(t => plEstado(t) !== "segura"))).map(campoParaPC);
+  const campos = DB.campos.filter(c => !c.exemplo && (ids.has(c.id) || !soNovas || (c.gleba && c.divisao && c.divisao.origem === "celular") || (c.plantioDias || []).some(t => plEstado(t) !== "segura"))).map(campoParaPC);
   return {formato:FORMATO, versao:2, app:ROTULO_APP,
     exportadoEm:new Date().toISOString(), aparelho:DB.aparelho, campos:campos, inspecoes:insps.map(inspParaPC),
     plantios:plParaPC(), plantiosFora:(DB.plantioFora || []).slice(),
@@ -2822,7 +2825,7 @@ function marcarEnviadas(insps){
   insps.forEach(i => { const x = inspPor(i.id); if (x) x.enviadoEm = Math.max(agora, x.alterado || 0); });
   (DB.eventos || []).forEach(e => { if (!e.enviadoEm) e.enviadoEm = agora; });
   (DB.registros || []).forEach(r => { r.enviadoEm = Math.max(agora, num(r.alterado)); });
-  DB.campos.forEach(c => (c.plantio || []).forEach(t => { t.enviadoEm = Math.max(agora, num(t.alterado)); }));
+  DB.campos.forEach(c => (c.plantioDias || []).forEach(t => { t.enviadoEm = Math.max(agora, num(t.alterado)); }));
   (DB.plantioFora || []).forEach(f => { f.enviadoEm = agora; });
   DB.cfg.ultimoEnvio = agora;
   salvar();
@@ -3099,7 +3102,7 @@ function juntarCopia(d, substituir){
   let nc = 0, ni = 0, na = 0;
   if (!DB.usuario && vindo.usuario) DB.usuario = vindo.usuario;      /* restaurar num celular novo traz o usuário */
   const idsC = new Set(DB.campos.map(c => c.id));
-  vindo.campos.forEach(c => { if (!idsC.has(c.id)) { DB.campos.push(c); nc++; } else plJuntar(campoPor(c.id), c.plantio); });
+  vindo.campos.forEach(c => { if (!idsC.has(c.id)) { DB.campos.push(c); nc++; } else plJuntar(campoPor(c.id), c.plantioDias); });
   DB.plantioPC = Object.assign({}, vindo.plantioPC, DB.plantioPC);
   { const ja = new Set((DB.plantioFora || []).map(f => f.id)); DB.plantioFora = (DB.plantioFora || []).concat(vindo.plantioFora.filter(f => f && f.id && !ja.has(f.id))); }
   vindo.inspecoes.forEach(i => {
@@ -6764,11 +6767,11 @@ function juntarCompartilhado(d){
       ["hibrido", "fazenda", "cooperante", "municipio", "pivo", "rc", "at", "proporcao", "area", "safra"].forEach(k => {
         if ((x[k] === "" || x[k] == null) && c[k] !== "" && c[k] != null) x[k] = c[k]; });
       if (c.caminho && c.caminho.forma && !(x.caminho && x.caminho.forma)) x.caminho = c.caminho;
-      r.plantio += plJuntar(x, c.plantio);
+      r.plantio += plJuntar(x, c.plantioDias);
       return;
     }
     if (Array.isArray(c.limite) && c.limite.length) r.limites++;
-    (c.plantio || []).forEach(t => { delete t.duvida; t.enviadoEm = t.seguroPC = 0; if (plDono(c) !== meu) t.colega = num(t.alterado); });
+    (c.plantioDias || []).forEach(t => { delete t.duvida; t.enviadoEm = t.seguroPC = 0; if (plDono(c) !== meu) t.colega = num(t.alterado); });
     DB.campos.push(c); mapaId[c.id] = c.id; r.campos++;
   });
   (d.inspecoes || []).map(normalizarInsp).forEach(i => {
@@ -7784,7 +7787,7 @@ async function aplicarDivisao(c, glebas, par){
     let x = antes.find(y => normGleba(y.gleba) === g.gleba);
     if (!x) {
       x = Object.assign(novoCampo(), clone(c), {id:uid(), gleba:g.gleba, origem:"celular", historico:[], nPontos:"", criado:em,
-        caminho:{forma:"", graus:null, espelho:false}, divisao:null, plantio:[], plantioRasc:null});
+        caminho:{forma:"", graus:null, espelho:false}, divisao:null, plantioDias:[], plantioRasc:null});
       DB.campos.push(x);
     }
     const aneis = (g.aneis || [g.anel]).map(a => a.map(p => [+(+p[0]).toFixed(7), +(+p[1]).toFixed(7)]));
@@ -7802,7 +7805,7 @@ async function aplicarDivisao(c, glebas, par){
 /* ---------------------------------------------------------------- plantio por dia (v2.5, 23/12)
    Máscara de visualização: que parte do campo foi plantada em cada dia. Não muda datas, pontos,
    caminhamento nem glebas. A conta é a mesma do PC (cronograma/plantio.py); o teste compara as duas.
-   Cada campo guarda os seus dias em c.plantio = [{id, data, quem:[F, M1, M2], modo, ini, fim, partes}]
+   Cada campo guarda os seus dias em c.plantioDias (c.plantio é a DATA do plantio da fêmea) = [{id, data, quem:[F, M1, M2], modo, ini, fim, partes}]
    (ini e fim em [lon, lat]) e o dia que está sendo marcado em c.plantioRasc. */
 const PL_QUEM = {F:"Fêmea", M1:"Macho 1", M2:"Macho 2"};
 const PL_CORES = [["#F9C62B", "#3A2600"], ["#F28A1C", "#3A2600"], ["#D3302B", "#FFFFFF"], ["#86184A", "#FFFFFF"], ["#6A2C91", "#FFFFFF"],
@@ -7962,7 +7965,7 @@ function plBase(c){
 function plDono(c){ return c.dono || (DB.usuario ? DB.usuario.codigo : ""); }
 function plDoPC(c){ return (DB.plantioPC || {})[plDono(c) + "|" + normContrato(c.codigo)] || {dias:[]}; }
 function plTrechos(c){
-  const meus = [].concat.apply([], plGrupo(c).map(x => (x.plantio || []).map(t => Object.assign({}, t, {k:t.id, gleba:normGleba(x.gleba) || "", campoId:x.id}))));
+  const meus = [].concat.apply([], plGrupo(c).map(x => (x.plantioDias || []).map(t => Object.assign({}, t, {k:t.id, gleba:normGleba(x.gleba) || "", campoId:x.id}))));
   const ids = new Set(meus.map(t => t.id).concat((DB.plantioFora || []).map(f => f.id)));
   return meus.concat(plDoPC(c).dias.filter(t => !ids.has(t.id)).map(t => Object.assign({}, t, {k:t.id, pc:true})));
 }
@@ -7978,12 +7981,12 @@ function plConta(n){ return n + (n === 1 ? " dia de plantio" : " dias de plantio
 /* o que falta mandar (dia novo, corrigido ou apagado); com semRecibo, também o que foi e o PC ainda não confirmou */
 function plPendentes(semRecibo){
   let n = (DB.plantioFora || []).filter(f => semRecibo || !f.enviadoEm).length;
-  DB.campos.forEach(c => { if (!c.exemplo) (c.plantio || []).forEach(t => { const e = plEstado(t); if (e === "local" || (semRecibo && e === "enviada")) n++; }); });
+  DB.campos.forEach(c => { if (!c.exemplo) (c.plantioDias || []).forEach(t => { const e = plEstado(t); if (e === "local" || (semRecibo && e === "enviada")) n++; }); });
   return n;
 }
 function plParaPC(){
   const l = [];
-  DB.campos.forEach(c => { if (!c.exemplo && normContrato(c.codigo)) (c.plantio || []).forEach(t => l.push({id:t.id, contrato:normContrato(c.codigo), gleba:normGleba(c.gleba) || "", dono:plDono(c),
+  DB.campos.forEach(c => { if (!c.exemplo && normContrato(c.codigo)) (c.plantioDias || []).forEach(t => l.push({id:t.id, contrato:normContrato(c.codigo), gleba:normGleba(c.gleba) || "", dono:plDono(c),
     data:t.data, quem:t.quem, modo:t.modo, ini:t.ini || null, fim:t.fim || null, rumo:t.rumo == null ? null : t.rumo, partes:t.partes || [], alterado:num(t.alterado), seguro:num(t.seguroPC), viu:t.viu || []})); });
   return l;
 }
@@ -8009,9 +8012,9 @@ function plReceber(d, dono){
   const r = {sairam:0, duvidas:0, texto:""};
   if (!Array.isArray(d.plantios)) return r;                                   /* PC de versão anterior: nada muda aqui */
   const dn = dono ? dono.codigo : DB.usuario ? DB.usuario.codigo : "", cods = new Set((d.campos || []).map(c => normContrato(c.codigo)));
-  const meus = DB.campos.filter(c => !c.exemplo && plDono(c) === dn), acha = id => { for (const c of meus) { const t = (c.plantio || []).find(q => q.id === id); if (t) return {c, t}; } return null; };
-  meus.forEach(c => (c.plantio || []).forEach(t => { delete t.duvida; }));       /* o PC diz de novo, a cada troca, o que ainda vai perguntar */
-  const tira = (c, id) => { c.plantio = c.plantio.filter(q => q.id !== id); if (c.plantioRasc && c.plantioRasc.id === id) c.plantioRasc = null; };
+  const meus = DB.campos.filter(c => !c.exemplo && plDono(c) === dn), acha = id => { for (const c of meus) { const t = (c.plantioDias || []).find(q => q.id === id); if (t) return {c, t}; } return null; };
+  meus.forEach(c => (c.plantioDias || []).forEach(t => { delete t.duvida; }));       /* o PC diz de novo, a cada troca, o que ainda vai perguntar */
+  const tira = (c, id) => { c.plantioDias = c.plantioDias.filter(q => q.id !== id); if (c.plantioRasc && c.plantioRasc.id === id) c.plantioRasc = null; };
   const sai = new Set();
   (d.plantiosFora || []).forEach(f => {
     sai.add(String(f.id));
@@ -8030,8 +8033,8 @@ function plReceber(d, dono){
     if (a) {
       if (num(a.t.alterado) > alt) return;
       Object.assign(a.t, t, {alterado:alt, seguroPC:alt, enviadoEm:Math.max(num(a.t.enviadoEm), alt)}); delete a.t.duvida;
-      if (dest && dest !== a.c) { tira(a.c, t.id); (dest.plantio = dest.plantio || []).push(a.t); }       /* mudou de contrato ou de gleba no PC */
-    } else if (dest) (dest.plantio = dest.plantio || []).push(Object.assign(t, {origem:"celular", em:alt, alterado:alt, seguroPC:alt, enviadoEm:alt}));
+      if (dest && dest !== a.c) { tira(a.c, t.id); (dest.plantioDias = dest.plantioDias || []).push(a.t); }       /* mudou de contrato ou de gleba no PC */
+    } else if (dest) (dest.plantioDias = dest.plantioDias || []).push(Object.assign(t, {origem:"celular", em:alt, alterado:alt, seguroPC:alt, enviadoEm:alt}));
     else guarda();
   });
   DB.plantioPC = DB.plantioPC || {};
@@ -8049,10 +8052,10 @@ function plJuntar(c, dias){
   let n = 0; const fora = new Set((DB.plantioFora || []).map(f => f.id));
   (Array.isArray(dias) ? dias : []).forEach(x => {
     const t = x && x.id && plLimpo(x); if (!t || fora.has(t.id)) return;
-    c.plantio = c.plantio || []; const v = c.plantio.find(q => q.id === t.id); if (v && num(v.alterado) >= num(x.alterado)) return;
+    c.plantioDias = c.plantioDias || []; const v = c.plantioDias.find(q => q.id === t.id); if (v && num(v.alterado) >= num(x.alterado)) return;
     const y = Object.assign(t, {origem:"celular", em:num(x.em), alterado:num(x.alterado), viu:Array.isArray(x.viu) ? x.viu : [], enviadoEm:v ? num(v.enviadoEm) : 0, seguroPC:v ? num(v.seguroPC) : 0});
     if (plDono(c) !== (DB.usuario ? DB.usuario.codigo : "")) y.colega = num(y.alterado);        /* campo do colega: quem manda para o PC dele é ele */
-    if (v) c.plantio[c.plantio.indexOf(v)] = y; else c.plantio.push(y);
+    if (v) c.plantioDias[c.plantioDias.indexOf(v)] = y; else c.plantioDias.push(y);
     n++;
   });
   return n;
@@ -8273,7 +8276,7 @@ async function plAcao(a, b, id){
       const base = plBase(n.c), outros = plTrechos(n.c).filter(t => t.id !== x.id), novo = Object.assign({}, x, {k:"novo", gleba:n.alvo.gleba ? normGleba(n.alvo.gleba) : ""});
       if (!x.quem.some(q => plCalcular(base, outros.concat([novo]), q, "").faixas.some(f => f.k === "novo" && f.ha > 0))) { aviso("Nada para pintar: fora do campo ou já plantado em outro dia.", null, 4500); return; }
       const pc = plTiraDoPC(base, outros, novo); if (pc) { aviso("Essa área já foi lançada no PC no dia " + dataCurta(pc.data) + ". Para mudar, use o PC.", null, 6000); return; }
-      const l = n.alvo.plantio = n.alvo.plantio || [], velho = l.find(t => t.id === x.id), em = Date.now();
+      const l = n.alvo.plantioDias = n.alvo.plantioDias || [], velho = l.find(t => t.id === x.id), em = Date.now();
       const t = {id:velho ? velho.id : uid(), data:x.data, quem:x.quem.slice(), modo:x.modo, ini:x.modo === "marca" ? x.ini : null, fim:x.modo === "marca" ? x.fim : null, rumo:x.modo === "marca" && x.rumo != null ? x.rumo : null,
                  partes:x.modo === "arquivo" ? x.partes : [], origem:velho ? velho.origem : "celular", em:velho ? velho.em : em, alterado:em,
                  viu:outros.filter(o => o.pc).map(o => o.id + "@" + o.versao), enviadoEm:velho ? num(velho.enviadoEm) : 0, seguroPC:velho ? num(velho.seguroPC) : 0};
@@ -8291,7 +8294,7 @@ async function plAcao(a, b, id){
     case "pl-excluir": {
       const t = plTrechos(n.c).find(q => q.id === id); if (!t || t.pc) return;
       if (!(await confirmar("Excluir o dia " + dataCurta(t.data) + "?", "Sai só da máscara de plantio" + (t.gleba ? " da gleba " + t.gleba : "") + ". Nada mais muda.", "Excluir", true))) return;
-      const dono = campoPor(t.campoId); dono.plantio = dono.plantio.filter(q => q.id !== id);
+      const dono = campoPor(t.campoId); dono.plantioDias = dono.plantioDias.filter(q => q.id !== id);
       if (t.enviadoEm || t.seguroPC) (DB.plantioFora = DB.plantioFora || []).push({id:t.id, contrato:normContrato(dono.codigo), gleba:t.gleba, dono:plDono(dono), em:Math.max(Date.now(), num(t.alterado) + 1)});
       salvar(); render(); aviso("Dia excluído da máscara");
       return;
