@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Bhj6Fkz1V86ddReroETWWMwJgUACDW0gIYT9e2a63lA='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://server.arcgisonline.com; connect-src 'self' http: https://server.arcgisonline.com; font-src 'self'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-8RhqkvQatCYTzGP5s0/gHqqQZGxzPrlC2PbYhNXrQ5M='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://server.arcgisonline.com; connect-src 'self' http: https://server.arcgisonline.com; font-src 'self'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#FFFFFF">
 <meta name="mobile-web-app-capable" content="yes">
@@ -381,6 +381,25 @@ details.sec[open] > summary{border-bottom:1px solid var(--linha)}
 .mapa .zm-bts .btn{min-width:40px;min-height:40px;padding:0;font-size:1.15rem;font-weight:700;box-shadow:var(--sombra)}
 .mapa.zoom svg{cursor:grab}
 .mapa .foto-pin{cursor:pointer}
+/* plantio por dia (v2.5, 23/12) */
+.pl-seg{display:flex;max-width:100%;overflow-x:auto}
+.pl-seg button{flex:1 1 auto;white-space:nowrap;min-height:44px}
+.pl-mapa text{font-family:var(--f-titulo);font-weight:700;text-anchor:middle;paint-order:stroke;stroke-linejoin:round}
+.pl-txt text{font-size:20px;stroke-width:7px;pointer-events:none}
+.pl-txt text.pl-n{font-size:24px}
+.pl-gl text,.pl-pino text{font-size:20px;fill:#fff;stroke:#0E1726;stroke-width:6px}
+.pl-pino{cursor:move}
+.pl-mapa .zm-ov g + g text{text-anchor:start}
+.pl-mapa.sat .zm-ov *{fill:#fff;stroke:#0E1726;stroke-width:3px;paint-order:stroke;stroke-linejoin:round}
+.pl-gps{padding:8px 4px 0;min-height:34px;flex-wrap:nowrap}
+.pl-aqui{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pl-aqui .btn{padding:0 6px;min-height:62px}
+#pl-previa{min-height:22px;font-size:16px}
+.pl-est{font-size:12px}
+.pl-est b{color:var(--r3)}
+#pl-rumo{width:100%;height:36px;accent-color:var(--azul)}
+.item.pl-dia{display:flex;align-items:center;gap:10px;cursor:default}
+.item.pl-dia > i{width:22px;height:22px;border-radius:6px;flex:none}
 .foto-mapa{margin:0}.foto-mapa img{display:block;width:100%;max-height:62vh;object-fit:contain;border-radius:10px;background:#000}
 .foto-mapa figcaption{margin-top:6px}
 .legenda{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--tinta2)}
@@ -533,7 +552,7 @@ const CH_NP = COD_TIPOS.map(t => t + "NP");   // não polinizando
 const CH_BASE = [];                           // compõem as plantas do ponto (com o P.T.)
 TIPOS.forEach(t => CH_BASE.push(t.c + "P", t.c + "NP"));
 
-const MACHOS = ["M1P", "M2P", "M3P"];
+const MACHOS = ["M1P", "M2P"];                /* v2.5 (23/12): saiu o macho 3 */
 const SIGLA_MACHO = {M1P:"M.P.1", M2P:"M.P.2", M3P:"M.P.3"};
 /* atípicas: rogue (fora de tipo) e tiguera (milho voluntário), na fêmea e no macho */
 const ATIPICAS = [
@@ -697,11 +716,17 @@ function semAcentoMaius(s){ return semAcento(s).trim().toUpperCase(); }
 /* ---------- contrato e gleba escritos do mesmo jeito que no programa do PC */
 function normContrato(s){
   s = String(s == null ? "" : s).trim().toUpperCase();
-  const m = s.match(/M2V\d{4}/);
-  if (m) return m[0];
-  if (/^\d{4}$/.test(s)) return "M2V" + s;
-  return s;
+  const m = s.match(/M\d{1,2}[A-Z]\s*\d{4}/);          /* região + safra (V verão, I inverno) + ano + número */
+  return m ? m[0].replace(/\s/g, "") : s;
 }
+/* digitou só "2714": vale o contrato deste celular que termina assim, se for um só */
+function codigoInteiro(s, id){
+  const v = normContrato(s);
+  if (!/^\d{4}$/.test(v)) return v;
+  const l = [...new Set(DB.campos.filter(x => x.id !== id && !x.exemplo).map(x => normContrato(x.codigo)).filter(x => /^M\d{1,2}[A-Z]\d{4}$/.test(x) && x.endsWith(v)))];
+  return l.length === 1 ? l[0] : v;
+}
+function safraDoCodigo(s){ const m = /^M\d{1,2}([VI])(\d{2})\d{2}$/.exec(s || ""); return m ? (m[1] === "V" ? "VER" : "INV") + m[2] : ""; }
 function normGleba(s){
   s = String(s == null ? "" : s).trim().toUpperCase();
   if (!s || s === "NONE" || s === "-" || s === "0") return "";
@@ -733,11 +758,11 @@ function pontoFeito(p){
 function polDoPonto(p){ return CH_P.reduce((s, k) => s + num(p.c && p.c[k]), 0); }
 
 /* Soma os pontos feitos e converte em % sobre as plantas avaliadas.
-   machos: quantos machos o campo tem (1–3) — os que não existem ficam "—", não 0%. */
+   machos: quantos machos o campo tem (1 ou 2) — os que não existem ficam "—", não 0%. */
 function agregar(pontos, opc){
   opc = opc || {};
   const ppp = num(opc.ppp, PLANTAS_POR_PONTO) || PLANTAS_POR_PONTO;
-  const nMachos = Math.max(1, Math.min(3, num(opc.machos, 2) || 2));
+  const nMachos = Math.max(1, Math.min(2, num(opc.machos, 2) || 2));
   const pts = (pontos || []).filter(pontoFeito);
   const m = {n: pts.length, previstos: (pontos || []).length, base: 0, soma: {}, pct: {}, fora: {}};
   if (!pts.length) return completar(m);
@@ -1874,7 +1899,7 @@ async function abrirProtegido(env){
 
 function novoDB(){
   return {formato:FORMATO, versao:2, aparelho:uid(), usuario:null, campos:[], inspecoes:[], lixeira:[],
-          agenda:[], agendaInfo:null, eventos:[], motivos:null, colheitas:{}, registros:[], versaoApp:VERSAO_APP,
+          agenda:[], agendaInfo:null, eventos:[], motivos:null, colheitas:{}, registros:[], plantioPC:{}, plantioFora:[], versaoApp:VERSAO_APP,
           cfg:Object.assign({}, CFG_PADRAO), salvoEm:0, regras:null, chaves:{}, chaveAtual:""};
 }
 let DB = novoDB();
@@ -2143,6 +2168,8 @@ function aplicar(d){
     n.motivos = Array.isArray(d.motivos) ? d.motivos : null;
     n.colheitas = (d.colheitas && typeof d.colheitas === "object" && !Array.isArray(d.colheitas)) ? d.colheitas : {};
     n.registros = Array.isArray(d.registros) ? d.registros : [];
+    n.plantioPC = (d.plantioPC && typeof d.plantioPC === "object" && !Array.isArray(d.plantioPC)) ? d.plantioPC : {};      /* dias de plantio lançados no PC */
+    n.plantioFora = Array.isArray(d.plantioFora) ? d.plantioFora : [];          /* apagados aqui: o PC ainda vai saber */
     n.versaoApp = d.versaoApp || "";           /* dados gravados por uma versão anterior: "" */
     n.cfg = Object.assign({}, CFG_PADRAO, d.cfg || {});
     n.salvoEm = d.salvoEm || 0;
@@ -2362,9 +2389,10 @@ function adotarUsuario(up) {
     if (o.autor === velho) { o.autor = up.codigo; mudou = true; }
     if (mudou && "enviadoEm" in o) o.enviadoEm = 0;           /* vão de novo para o PC, já com o usuário certo */
   };
-  ["campos", "inspecoes", "eventos", "colheitas", "registros"].forEach(k => {
+  ["campos", "inspecoes", "eventos", "colheitas", "registros", "plantioFora"].forEach(k => {
     const v = DB[k]; (Array.isArray(v) ? v : Object.values(v || {})).forEach(trocar);
   });
+  Object.keys(DB.plantioPC || {}).forEach(k => { if (k.indexOf(velho + "|") === 0) { DB.plantioPC[up.codigo + k.slice(velho.length)] = DB.plantioPC[k]; delete DB.plantioPC[k]; } });
   DB.usuario = {codigo:up.codigo, nome:up.nome || up.codigo};
   salvar();
   return "Caderneta agora usa o usuário " + (up.nome || up.codigo) + " (" + up.codigo + ")" + (velho ? "; o que era de " + velho + " passou para ele." : ".");
@@ -2726,7 +2754,7 @@ function textoAssinavel(i){
 async function assinarInsp(i){
   const K = await chavesDoAparelho(true); if (!K) return false;
   const txt = textoAssinavel(i);
-  if (i.assin && i.assin.txt === txt) return false;
+  if (i.assin && assinIgual(i.assin.txt, txt)) return false;
   if (inspMexida(i)) return false;                              /* mexida por fora: fica com a assinatura antiga */
   const sig = new Uint8Array(await crypto.subtle.sign({name:"ECDSA", hash:"SHA-256"}, K.ecdsa.privateKey, new TextEncoder().encode(txt)));
   i.assin = {txt:txt, sig:u8B64(sig), chave:K.pubS, ap:DB.aparelho, em:Date.now()};      /* ap: quem assinou (o colega, se veio compartilhada) */
@@ -2745,12 +2773,18 @@ async function assinarPendentes(soTravadas){
   if (n) { DB.salvoEm = Date.now(); clearTimeout(tGravar); tGravar = setTimeout(gravarAgora, 180); }
   return n;
 }
-function inspMexida(i){ return !!(i && !i.exemplo && i.travada && i.assin && num(i.alterado) <= num(i.assin.em) && i.assin.txt !== textoAssinavel(i)); }
+/* a versão antiga assinava "932774M7V2703" por inteiro e completava "2703" com M2V: é o mesmo contrato, não é número mexido */
+function assinIgual(velho, txt){
+  if (velho === txt) return true;
+  try { const v = JSON.parse(velho), cod = JSON.parse(txt).contrato; v.contrato = normContrato(v.contrato); if (/^\d{4}$/.test(cod) && v.contrato === "M2V" + cod) v.contrato = cod; return JSON.stringify(v) === txt; }
+  catch(e) { return false; }
+}
+function inspMexida(i){ return !!(i && !i.exemplo && i.travada && i.assin && num(i.alterado) <= num(i.assin.em) && !assinIgual(i.assin.txt, textoAssinavel(i))); }
 function inspParaPC(i){
   const o = clone(i);
   delete o.assin;
   /* a assinatura vai se bate com o que está aqui, ou se a inspeção foi mexida por fora (o PC acusa) */
-  if (i.assin && i.assin.sig && (i.assin.txt === textoAssinavel(i) || inspMexida(i))) o.assinatura = {txt:i.assin.txt, sig:i.assin.sig, chave:i.assin.chave, aparelho:i.assin.ap || ""};
+  if (i.assin && i.assin.sig && (assinIgual(i.assin.txt, textoAssinavel(i)) || inspMexida(i))) o.assinatura = {txt:i.assin.txt, sig:i.assin.sig, chave:i.assin.chave, aparelho:i.assin.ap || ""};
   o.obs = {livre:textoObs(i), pm1:"", pm2:"", ef:""};
   o.pontos = o.pontos.map(p => { p.feito = pontoFeito(p); return p; });
   const c = campoPor(i.campoId);
@@ -2763,9 +2797,10 @@ function pacoteParaPC(soNovas, lista){
   const insps = lista || (soNovas ? inspsParaEnviar() : DB.inspecoes.filter(i => !i.exemplo));
   const ids = new Set(insps.map(i => i.campoId));
   /* v2.4: as glebas divididas aqui vão junto (com o limite de cada uma), mesmo sem inspeção nova */
-  const campos = DB.campos.filter(c => !c.exemplo && (ids.has(c.id) || !soNovas || (c.gleba && c.divisao && c.divisao.origem === "celular"))).map(campoParaPC);
+  const campos = DB.campos.filter(c => !c.exemplo && (ids.has(c.id) || !soNovas || (c.gleba && c.divisao && c.divisao.origem === "celular") || (c.plantio || []).some(t => plEstado(t) !== "segura"))).map(campoParaPC);
   return {formato:FORMATO, versao:2, app:ROTULO_APP,
     exportadoEm:new Date().toISOString(), aparelho:DB.aparelho, campos:campos, inspecoes:insps.map(inspParaPC),
+    plantios:plParaPC(), plantiosFora:(DB.plantioFora || []).slice(),
     eventos:(DB.eventos || []).map(e => Object.assign({}, e)),
     colheitas:Object.values(DB.colheitas || {}).map(c => ({tarefa:c.tarefa, contrato:c.contrato, gleba:c.gleba, dias:c.dias, estimativa:c.estimativa})),
     registros:(DB.registros || []).filter(r => !r.exemplo && !(r.doPC && num(r.alterado) <= num(r.enviadoEm))).map(r => Object.assign({}, r))};
@@ -2787,6 +2822,8 @@ function marcarEnviadas(insps){
   insps.forEach(i => { const x = inspPor(i.id); if (x) x.enviadoEm = Math.max(agora, x.alterado || 0); });
   (DB.eventos || []).forEach(e => { if (!e.enviadoEm) e.enviadoEm = agora; });
   (DB.registros || []).forEach(r => { r.enviadoEm = Math.max(agora, num(r.alterado)); });
+  DB.campos.forEach(c => (c.plantio || []).forEach(t => { t.enviadoEm = Math.max(agora, num(t.alterado)); }));
+  (DB.plantioFora || []).forEach(f => { f.enviadoEm = agora; });
   DB.cfg.ultimoEnvio = agora;
   salvar();
 }
@@ -2917,14 +2954,14 @@ function planilhaCaderneta(insps){
   const v = x => x == null ? null : x;
   /* Contagens (resumo) */
   const cabC = ["Data", "Contrato", "Gleba", "Nº", "Pontos", "Plantas avaliadas", "F.F.P %"].concat(COD_TIPOS.map(t => NOME_TIPO[t] + " pol. %"),
-    ["E.R. %", "Estigma seco %", "P.T. %", "M.P.1 %", "M.P.2 %", "M.P.3 %", "Atípicas pol. %", "Classe", "Nota desp.", "Nota R/T",
+    ["E.R. %", "Estigma seco %", "P.T. %", "M.P.1 %", "M.P.2 %", "Atípicas pol. %", "Classe", "Nota desp.", "Nota R/T",
      "Fora contagem (pol.)", "RC", "AT", "Situação", "Isolamento", "Status", "Fonte", "Obs."]);
   const iClasse = cabC.indexOf("Classe");
   const linC = insps.map(i => {
     const c = CC(i), m = metricas(i, c), comp = composicao(m);
     return ident(i).concat([m.n, m.base, v(m.ffp)], COD_TIPOS.map(t => m.temDados ? comp[t] : null),
       [v(m.er), i.estigmaSeco === "" ? null : num(i.estigmaSeco, null), v(m.pt), m.pct.M1P == null ? null : m.pct.M1P,
-       m.pct.M2P == null ? null : m.pct.M2P, m.pct.M3P == null ? null : m.pct.M3P, v(m.atip), m.classe.nome, v(m.notaDesp), v(m.notaAtip),
+       m.pct.M2P == null ? null : m.pct.M2P, v(m.atip), m.classe.nome, v(m.notaDesp), v(m.notaAtip),
        m.foraPolinizando || null, i.representante || c.rc || "", i.at || c.at || "", i.situacao || "", i.isolamento || "",
        (i.status || []).map(s => s.t).join(" / "), "Caderneta", (i.obs && i.obs.livre) || ""]);
   });
@@ -2958,7 +2995,7 @@ function planilhaCaderneta(insps){
   const linCampos = campos.map(c => [c.codigo, c.gleba, c.safra, c.pivo, c.fazenda, c.cooperante, c.municipio, num(c.area, null), c.hibrido, c.femea, c.macho,
     c.proporcao, num(c.machos, null), c.plantio, c.rc, c.at, pontosRecomendados(c.area) || null, c.obs]);
   return [
-    {nome:"Contagens", cab:cabC, linhas:linC, fmt:fmtC, cor:corC, larg:[11, 10, 6, 4, 7, 9, 8, 9, 9, 9, 9, 9, 8, 9, 8, 8, 8, 8, 10, 14, 8, 8, 10, 16, 14, 16, 12, 24, 11, 40]},
+    {nome:"Contagens", cab:cabC, linhas:linC, fmt:fmtC, cor:corC, larg:[11, 10, 6, 4, 7, 9, 8, 9, 9, 9, 9, 9, 8, 9, 8, 8, 8, 10, 14, 8, 8, 10, 16, 14, 16, 12, 24, 11, 40]},
     {nome:"Pontos", cab:["Data", "Contrato", "Gleba", "Nº", "Ponto", "Avaliadas"].concat(chP.map(x => x[1]), ["Latitude", "Longitude", "Precisão (m)", "Hora", "Obs. do ponto"]),
      linhas:linP, fmt:{0:"data"}},
     {nome:"Fora de contagem", cab:["Data", "Contrato", "Gleba", "Nº"].concat(CH_FORA.map(k => SIGLA[k] || (ATIPICAS.find(a => a.k === k) || {}).s || k)), linhas:linF, fmt:{0:"data"}},
@@ -3033,6 +3070,7 @@ function receberPacote(d, dono){
     });
     res.registros = d.registros.length;
   }
+  res.plantio = plReceber(d, dono);
   return res;
 }
 /* Junta (ou substitui) uma cópia da própria Caderneta (v1 ou v2). */
@@ -3061,7 +3099,9 @@ function juntarCopia(d, substituir){
   let nc = 0, ni = 0, na = 0;
   if (!DB.usuario && vindo.usuario) DB.usuario = vindo.usuario;      /* restaurar num celular novo traz o usuário */
   const idsC = new Set(DB.campos.map(c => c.id));
-  vindo.campos.forEach(c => { if (!idsC.has(c.id)) { DB.campos.push(c); nc++; } });
+  vindo.campos.forEach(c => { if (!idsC.has(c.id)) { DB.campos.push(c); nc++; } else plJuntar(campoPor(c.id), c.plantio); });
+  DB.plantioPC = Object.assign({}, vindo.plantioPC, DB.plantioPC);
+  { const ja = new Set((DB.plantioFora || []).map(f => f.id)); DB.plantioFora = (DB.plantioFora || []).concat(vindo.plantioFora.filter(f => f && f.id && !ja.has(f.id))); }
   vindo.inspecoes.forEach(i => {
     const k = DB.inspecoes.findIndex(x => x.id === i.id);
     if (k < 0) { DB.inspecoes.push(i); ni++; }
@@ -3607,6 +3647,7 @@ function zmAplicar(el){
   const ov = svg.querySelector(".zm-ov"), esc = num(svg.getAttribute("data-esc"));
   if (ov && esc) { ov.setAttribute("transform", z.k > 1 ? "translate(" + r(x) + "," + r(y) + ") scale(" + (1 / z.k).toFixed(4) + ")" : ""); ov.innerHTML = mapaMoldura(W, H, esc * z.k); }
   el.classList.toggle("com-zoom", z.k > 1.01);
+  if (el.id === "pl-mapa") { PLT.z = z.k; clearTimeout(PLT.tSat); PLT.tSat = setTimeout(plSatelite, 200); }
 }
 /* aproxima (fator) mantendo parado o ponto que está em (fx, fy) da área do mapa */
 function zmEm(el, z0, fator, fx0, fy0, fx1, fy1){
@@ -3625,8 +3666,8 @@ function zmEm(el, z0, fator, fx0, fy0, fx1, fy1){
     if (el !== m) { pts.clear(); g = null; el = m; }
     pts.set(e.pointerId, {x:e.clientX, y:e.clientY});
     try { m.setPointerCapture(e.pointerId); } catch (x) {}
-    if (pts.size === 1) g = {alvo:e.target, moveu:false};
-    else g.moveu = true;
+    if (pts.size === 1) { const pino = e.target.closest("[data-pino]"); g = {alvo:e.target, moveu:false, pino:pino ? pino.dataset.pino : null}; }
+    else { if (g.pino && g.moveu) plArrastar(g.pino, g.dx, g.dy, true); g.moveu = true; g.pino = null; }
     base();
   });
   document.addEventListener("pointermove", e => {
@@ -3639,6 +3680,7 @@ function zmEm(el, z0, fator, fx0, fy0, fx1, fy1){
       const dx = b.x - a.x, dy = b.y - a.y;
       if (!g.moveu && Math.hypot(dx, dy) < 7) return;
       g.moveu = true;
+      if (g.pino) { g.dx = dx / r.width; g.dy = dy / r.height; plArrastar(g.pino, g.dx, g.dy, false); e.preventDefault(); return; }   /* plantio: começou / parou */
       if (g.z0.k <= 1.001) return;                         /* sem zoom, arrastar não move nada */
       const z = zmEstado(el); z.k = g.z0.k; z.cx = g.z0.cx - dx / r.width / g.z0.k; z.cy = g.z0.cy - dy / r.height / g.z0.k;
       zmAplicar(el);
@@ -3655,6 +3697,8 @@ function zmEm(el, z0, fator, fx0, fy0, fx1, fy1){
     if (!el || !pts.has(e.pointerId)) return;
     pts.delete(e.pointerId);
     const tocou = g && !g.moveu && e.type === "pointerup" && !pts.size;
+    if (g && g.pino && g.moveu) plArrastar(g.pino, g.dx, g.dy, true);
+    if (tocou && el.id === "pl-mapa" && !g.pino) { const q = fr({x:e.clientX, y:e.clientY}, el.getBoundingClientRect()); g = null; plToque(q[0], q[1]); return; }
     if (tocou) {
       const fp = g.alvo && g.alvo.closest && g.alvo.closest("[data-foto-mapa]");
       if (fp) verFotoDoMapa(fp.getAttribute("data-foto-mapa"));
@@ -4154,7 +4198,7 @@ function carimbo(){
    TELAS — cada função devolve o HTML de uma tela.
    ===================================================================== */
 const S = {tela:"campos", campoId:null, inspId:null, pontoIdx:null, busca:""};
-const ABA_DA_TELA = {campos:"campos", campo:"campos", registro:"campos", agenda:"agenda", colheita:"agenda", insp:"contagem", ponto:"contagem", mapa:"mapa", rel:"contagem", dados:"dados", ajustes:""};
+const ABA_DA_TELA = {campos:"campos", campo:"campos", plantio:"campos", registro:"campos", agenda:"agenda", colheita:"agenda", insp:"contagem", ponto:"contagem", mapa:"mapa", rel:"contagem", dados:"dados", ajustes:""};
 const ABERTOS = new Set(["sec-pontos", "sec-enviar"]);
 let instalarEvt = null;
 
@@ -4230,12 +4274,13 @@ function telaCampos(){
   if (q) lista = lista.filter(c => semAcento([c.codigo, c.gleba, c.fazenda, c.hibrido, c.cooperante, c.municipio, c.pivo].join(" ")).toLowerCase().indexOf(q) >= 0);
   const reg = regiaoSel();
   if (reg) lista = lista.filter(c => regiaoDe(c.codigo) === reg);
-  const pend = inspsParaEnviar().length;
+  const pend = inspsParaEnviar().length, nPl = plPendentes();
   const nHoje = DB.campos.filter(c => AG[c.id] && (AG[c.id].tipo === "hoje" || AG[c.id].tipo === "atrasada")).length;
   let h = '<div class="cab"><div class="cresce"><h2>Campos</h2><div class="sub">' + DB.campos.length + " campo(s) · " + DB.inspecoes.length + " inspeção(ões) neste aparelho" +
     (nHoje ? " · <b>" + nHoje + " para inspecionar hoje</b>" : "") + "</div></div></div>";
   h += '<div class="pilha">' + avisoPrevia() + htmlVersaoNova() + htmlLicenca() + htmlLembreteCopia() + htmlPausadas();
-  if (pend) h += '<div class="nota alerta linha"><span class="cresce"><b>' + pend + (pend === 1 ? " inspeção ainda não foi" : " inspeções ainda não foram") + "</b> para o computador.</span>" +
+  if (pend || nPl) h += '<div class="nota alerta linha"><span class="cresce"><b>' + [pend ? pend + (pend === 1 ? " inspeção" : " inspeções") : "", nPl ? plConta(nPl) : ""].filter(Boolean).join(" e ") +
+                 (pend + nPl === 1 ? " ainda não foi" : " ainda não foram") + "</b> para o computador.</span>" +
                  '<button class="btn peq" data-a="ir" data-para="dados">' + ico("compartilhar") + " Enviar</button></div>";
   h += '<div class="btns"><button class="btn pri" data-a="novo-campo">' + ico("mais") + ' Novo campo</button><button class="btn" data-a="receber">' + ico("receber") + " Receber do PC</button></div>";
   h += htmlRegioes();
@@ -4336,6 +4381,7 @@ function telaCampo(){
   h += secLimite(c);
   h += secIsolado(c);
   h += secGlebas(c);
+  h += secPlantio(c);
   h += secRegistros(c);
   h += sec("sec-dados-campo", "Dados do campo", esc([c.safra ? (/^\d+$/.test(String(c.safra)) ? "VER " + c.safra : c.safra) : "", c.pivo ? "pivô " + c.pivo : "", c.proporcao].filter(Boolean).join(" · ")), formCampo(c), {aberto:!c.codigo});
   h += '<div class="btns">' + (c.exemplo ? "" : '<button class="btn" data-a="compartilhar-campos" data-id="' + c.id + '">' + ico("compartilhar") + " Compartilhar com colega</button>") +
@@ -4460,7 +4506,7 @@ function secLimite(c){
 function formCampo(c){
   const auto = pontosRecomendados(c.area);
   let h = '<div class="form">' +
-    fIn("campo.codigo", "Contrato / campo", c.codigo, {ph:"ex.: M0V0000"}) +
+    fIn("campo.codigo", "Contrato / campo", c.codigo, {ph:"ex.: M2I2714"}) +
     fIn("campo.gleba", "Gleba", c.gleba, {ph:"G1 (vazio = pivô inteiro)"}) +
     fIn("campo.hibrido", "Híbrido", c.hibrido, {ph:"DKB 255 PRO3"}) +
     fIn("campo.safra", "Safra", c.safra, {ph:"VER27 ou INV27"}) +
@@ -4468,7 +4514,7 @@ function formCampo(c){
     (c.gleba ? fIn("campo.areaPivo", "Área do pivô inteiro (ha)", c.areaPivo, {t:"n", ph:num(c.area) ? fmtNum(num(c.area) * 2, 0) : "100", dica:"dá o raio para o caminhamento"}) : "") +
     fIn("campo.nPontos", "Nº de pontos", c.nPontos, {t:"i", ph:"auto: " + auto, dica:"vazio = pela área (Caderno)"}) +
     fIn("campo.plantasPorPonto", "Plantas por ponto", c.plantasPorPonto, {t:"i", ph:"100"}) +
-    fSel("campo.machos", "Machos no campo", [[1, "1 macho"], [2, "2 machos"], [3, "3 machos"]], c.machos || 2, {t:"i"}) +
+    fSel("campo.machos", "Machos no campo", [[1, "1 macho"], [2, "2 machos"]], c.machos || 2, {t:"i"}) +
     fIn("campo.proporcao", "Proporção F:M", c.proporcao, {ph:"4:1"}) +
     fIn("campo.larguraBloco", "Largura do bloco (m)", c.larguraBloco, {t:"n", ph:fmtNum(DB.cfg.larguraBloco || 4.5, 1)}) +
     fIn("campo.pivo", "Pivô", c.pivo, {}) +
@@ -4620,7 +4666,7 @@ function pfArranjo(i){
    sem escolha, vale a proporção do campo. Linha com valor anotado nunca some sozinha. */
 function pfQtd(i){
   const c = campoPor(i.campoId) || {}, pf = i.pontoFixo || {};
-  let nf = Math.round(num(pf.nf, 0)) || Math.round(num(c.propF, 0)) || 5, nm = Math.round(num(pf.nm, 0)) || Math.round(num(c.machos, 2)) || 2;
+  let nf = Math.round(num(pf.nf, 0)) || Math.round(num(c.propF, 0)) || 5, nm = Math.min(2, Math.round(num(pf.nm, 0)) || Math.round(num(c.machos, 2)) || 2);
   Object.keys(pf).forEach(k => {
     let m = /^F(\d)$/.exec(k); if (m && pfTemDado(pf[k])) nf = Math.max(nf, +m[1]);
     m = /^M(\d)P-(?:[AB]|L\d)$/.exec(k); if (m && pfTemDado(pf[k])) nm = Math.max(nm, +m[1]);
@@ -4695,7 +4741,7 @@ function blocoPontoFixo(i){
   h += '<div class="btns pf-linhas" style="padding:0 15px 8px">' +
     (q.nf < 8 ? '<button class="btn peq" data-a="pf-linha" data-t="f" data-d="1">' + ico("mais") + " Fêmea</button>" : "") +
     (q.nf > 1 ? '<button class="btn peq" data-a="pf-linha" data-t="f" data-d="-1">− Fêmea</button>' : "") +
-    (q.nm < 3 ? '<button class="btn peq" data-a="pf-linha" data-t="m" data-d="1">' + ico("mais") + " Macho</button>" : "") +
+    (q.nm < 2 ? '<button class="btn peq" data-a="pf-linha" data-t="m" data-d="1">' + ico("mais") + " Macho</button>" : "") +
     (q.nm > 1 ? '<button class="btn peq" data-a="pf-linha" data-t="m" data-d="-1">− Macho</button>' : "") + "</div>";
   h += '<div class="btns" style="padding:0 15px 8px">' + (n < 8 ? '<button class="btn peq" data-a="pf-rep">' + ico("mais") + " Repetição</button>" : "") +
     (n > 1 ? '<button class="btn peq" data-a="pf-rep-menos">− Repetição</button>' : "") +
@@ -4748,7 +4794,7 @@ function telaPonto(){
   const cartaoPendao = '<div class="cartao"><div class="ct-tit" style="padding-top:12px"><span class="rotulo">Fêmea com pendão — entram na soma das ' + plantasDoPonto(p, pppDo(c)) + " plantas</span></div>" + gruposTipos("pt", p.c) + "</div>";
   let em = '<div class="ct-tit" style="padding-top:12px"><span class="rotulo">Estigma e machos — contados à parte</span></div><div class="ct-par">' +
     ctHTML("pt", "ER", p.c.ER, "E.R. estigma", false, "Estigma receptivo");
-  const nm = Math.max(1, Math.min(3, num(c.machos, 2) || 2));
+  const nm = Math.max(1, Math.min(2, num(c.machos, 2) || 2));
   MACHOS.slice(0, nm).forEach((mk, j) => {
     if (j === 1) em += '</div><div class="ct-par">';
     em += ctHTML("pt", mk, p.c[mk], "Macho " + (j + 1) + " pol", false, "Macho " + (j + 1) + " polinizando");
@@ -4973,7 +5019,7 @@ function tabelaMedias(m){
   return h;
 }
 function tabelaPorPonto(i, c){
-  const ppp = pppDo(c), nm = Math.max(1, Math.min(3, num(c.machos, 2) || 2));
+  const ppp = pppDo(c), nm = Math.max(1, Math.min(2, num(c.machos, 2) || 2));
   const cols = CH_BASE.filter(k => k.indexOf("PM") !== 0 || DB.cfg.mostrarPM || i.pontos.some(p => num(p.c[k]))).concat(["ER"], MACHOS.slice(0, nm), CH_ATIP.filter(k => i.pontos.some(p => num(p.c[k]))));
   let h = '<div class="tab-wrap" style="border:0;border-radius:0"><table><thead><tr><th>Pt</th><th>Aval.</th><th>P.T.</th>' + cols.map(k => "<th>" + esc(SIGLA[k]) + "</th>").join("") + "<th>GPS</th></tr></thead><tbody>";
   i.pontos.forEach(p => {
@@ -5020,9 +5066,11 @@ function telaDados(){
   let h = '<div class="cab"><div class="cresce"><h2>Dados</h2><div class="sub">Enviar ao computador, receber, cópias de segurança e ajustes</div></div></div>';
   h += '<div class="pilha">' + avisoPrevia() + htmlVersaoNova();
   let env = '<div class="pilha" style="gap:11px">';
+  const nPl = plPendentes();
   env += pend.length ? '<div class="nota alerta"><b>' + pend.length + (pend.length === 1 ? " inspeção nova ou alterada" : " inspeções novas ou alteradas") + "</b> desde o último envio (" + quandoTxt(DB.cfg.ultimoEnvio) + ").</div>"
-    : '<div class="nota">' + (reais.length ? "Tudo já foi enviado (último envio " + quandoTxt(DB.cfg.ultimoEnvio) + ")." : "Ainda não há inspeções para enviar (as de exemplo não vão para o PC).") + "</div>";
+    : nPl ? "" : '<div class="nota">' + (reais.length ? "Tudo já foi enviado (último envio " + quandoTxt(DB.cfg.ultimoEnvio) + ")." : "Ainda não há inspeções para enviar (as de exemplo não vão para o PC).") + "</div>";
   const aguard = inspsNaoSeguras().filter(i => estadoEnvio(i) === "enviada").length;
+  if (nPl) env += '<div class="nota alerta"><b>' + plConta(nPl) + "</b> para mandar ao PC (novo, corrigido ou apagado).</div>";
   if (aguard) env += '<div class="nota">' + aguard + (aguard === 1 ? " inspeção enviada aguarda" : " inspeções enviadas aguardam") +
     " o recibo do PC. O recibo vem no arquivo de campos do computador (<i>Receber do PC</i>).</div>";
   const podeShare = podeCompartilharArquivo() && !emVisualizador();
@@ -5207,7 +5255,7 @@ function htmlAjustes(){
     '<div class="form">' + fIn("cfg.representante", "Representante padrão (RC)", c.representante, {}) + fIn("cfg.at", "AT padrão", c.at, {}) +
     fIn("cfg.jaleco", "Nº do jaleco", c.jaleco, {}) + fIn("cfg.plantasPorPonto", "Plantas por ponto (novos campos)", c.plantasPorPonto, {t:"i"}) +
     fIn("cfg.larguraBloco", "Largura do bloco (m)", c.larguraBloco, {t:"n"}) +
-    fIn("cfg.blocosEntrada", "Blocos a menos (entrada)", c.blocosEntrada, {t:"i", dica:"2ª conta do pular: ~4 blocos ao entrar no 1º ponto e antes da borda no último"}) + fSel("cfg.machos", "Machos (novos campos)", [[1, "1"], [2, "2"], [3, "3"]], c.machos, {t:"i"}) +
+    fIn("cfg.blocosEntrada", "Blocos a menos (entrada)", c.blocosEntrada, {t:"i", dica:"2ª conta do pular: ~4 blocos ao entrar no 1º ponto e antes da borda no último"}) + fSel("cfg.machos", "Machos (novos campos)", [[1, "1"], [2, "2"]], c.machos, {t:"i"}) +
     fSel("cfg.pfArranjo", "Arranjo do ponto fixo", [["lados", "Macho 1 e 2 dos dois lados"], ["linhas", "Macho 1 (L1, L2) · fêmeas · Macho 2 (L1, L2)"]], c.pfArranjo || "lados", {tudo:true}) + "</div>" +
     '<div class="rotulo">GPS</div>' + fChk("cfg.gpsLigado", "Ligar o GPS sozinho ao abrir uma inspeção", c.gpsLigado) +
     fChk("cfg.gpsTrilha", "Gravar a trilha andada", c.gpsTrilha) +
@@ -5480,7 +5528,7 @@ async function relatorioPdf(i){
   med.push({negrito:true, v:["Base", "plantas avaliadas", m.base, m.n + " pontos"]});
   tabela([{t:"Sigla", w:12, al:"esq"}, {t:"Descrição", w:50, al:"esq"}, {t:"Soma", w:12}, {t:"%", w:14}], med);
   titulo("Ponto a ponto");
-  const ppp = pppDo(c), nm = Math.max(1, Math.min(3, num(c.machos, 2) || 2));
+  const ppp = pppDo(c), nm = Math.max(1, Math.min(2, num(c.machos, 2) || 2));
   const colsP = CH_BASE.filter(k => i.pontos.some(p => num(p.c[k]))).concat(["ER"], MACHOS.slice(0, nm), CH_ATIP.filter(k => i.pontos.some(p => num(p.c[k]))));
   const linhasP = i.pontos.map(p => pontoFeito(p)
     ? {v:[p.i, plantasDoPonto(p, ppp), ptDoPonto(p, ppp)].concat(colsP.map(k => num(p.c[k]) || "·")).concat([p.gps ? "±" + Math.round(p.gps.acc || 0) + " m" : "—"]),
@@ -5617,11 +5665,11 @@ window.addEventListener("popstate", () => {
 });
 function voltarPara(para){
   if (PILHA.length) { history.back(); return; }
-  const pai = {ponto:"insp", insp:"campo", campo:"campos", mapa:"insp", rel:"insp"}[S.tela] || "campos";
+  const pai = {ponto:"insp", insp:"campo", plantio:"campo", campo:"campos", mapa:"insp", rel:"insp"}[S.tela] || "campos";
   ir(para || pai, null, {substituir:true});
 }
 function campoAtual(){
-  if (S.tela !== "campo" && S.tela !== "campos" && S.tela !== "registro") { const i = inspPor(S.inspId); if (i) return campoPor(i.campoId); }
+  if (S.tela !== "campo" && S.tela !== "campos" && S.tela !== "registro" && S.tela !== "plantio") { const i = inspPor(S.inspId); if (i) return campoPor(i.campoId); }
   return campoPor(S.campoId);
 }
 function inspMaisRecente(){ const l = DB.inspecoes.slice().sort((a, b) => (b.alterado || 0) - (a.alterado || 0)); return l[0] || null; }
@@ -5652,6 +5700,7 @@ function render(){
   try {
     switch (S.tela) {
       case "campo": h = telaCampo(); break;
+      case "plantio": h = telaPlantio(); break;
       case "agenda": h = telaAgenda(); break;
       case "colheita": h = telaColheita(); break;
       case "registro": h = telaRegistro(); break;
@@ -5679,10 +5728,11 @@ function render(){
 function depoisDeRender(){
   if (S.tela === "insp") miniaturas();
   document.querySelectorAll(".mapa.zoom").forEach(zmAplicar);     /* v2.5 (08/12): o zoom guardado do mapa */
-  const comGPS = ["insp", "ponto", "mapa"].indexOf(S.tela) >= 0;
+  if (S.tela === "plantio") plSatelite();
+  const comGPS = ["insp", "ponto", "mapa", "plantio"].indexOf(S.tela) >= 0;
   if (comGPS && DB.cfg.gpsLigado && GPS.watch == null && !GPS.sim && ["negado", "bloqueado", "indisponivel"].indexOf(GPS.estado) < 0) gpsLigar();
   else if (!comGPS && GPS.watch != null && !GPS.sim && !DB.inspecoes.some(i => !i.exemplo && i.data === hojeISO() && contagemAtiva(i))) gpsParar();   /* v2.5: fora da contagem, GPS descansa */
-  manterTelaAcesa(S.tela === "ponto" || S.tela === "insp");
+  manterTelaAcesa(S.tela === "ponto" || S.tela === "insp" || S.tela === "plantio");
   if (S.tela === "dados") carregarCopias();
 }
 function apelidoUsuario(){
@@ -5710,6 +5760,7 @@ function pintarTopo(){
 let tGpsTela = 0;
 GPS.ouvintes.push(() => {
   pintarTopo();
+  if (S.tela === "plantio") plGpsMudou();
   const agora = Date.now(); if (agora - tGpsTela < 900) return; tGpsTela = agora;
   if (S.tela === "mapa") atualizarMapa();
   if (S.tela === "ponto") atualizarGpsPonto();
@@ -5807,7 +5858,15 @@ function aoMudarBind(el, fim){
     }
     if (chk.apto) aviso("Check de encerramento OK: " + chk.regra + ".", null, 5000);
   }
-  if (path === "campo.codigo") { a.raiz.codigo = fim ? normContrato(a.raiz.codigo) : String(a.raiz.codigo).toUpperCase().trimStart(); if (fim) el.value = a.raiz.codigo; }
+  if (path === "campo.codigo") {
+    a.raiz.codigo = fim ? codigoInteiro(a.raiz.codigo, a.raiz.id) : String(a.raiz.codigo).toUpperCase().trimStart();
+    if (fim) {
+      el.value = a.raiz.codigo;
+      if (/^\d{4}$/.test(a.raiz.codigo)) aviso("Escreva o código inteiro, como M2I2714 (I = inverno, V = verão).", null, 7000);
+      const sf = document.getElementById("f-campo.safra");
+      if (!a.raiz.safra && safraDoCodigo(a.raiz.codigo)) { a.raiz.safra = safraDoCodigo(a.raiz.codigo); if (sf) sf.value = a.raiz.safra; }
+    }
+  }
   if (path === "campo.gleba") { a.raiz.gleba = fim ? normGleba(a.raiz.gleba) : String(a.raiz.gleba).toUpperCase().trim(); if (fim) el.value = a.raiz.gleba; }
   if (path === "insp.numero" && fim) {
     const ck = checarNumeroInsp(a.raiz, a.raiz.numero);
@@ -5886,6 +5945,7 @@ document.addEventListener("input", e => {
   const el = e.target;
   if (el.dataset && el.dataset.rb && el.tagName === "TEXTAREA" || (el.dataset && el.dataset.rb && el.type === "text")) { aoMudarReg(el); return; }
   if (el.id === "busca") { S.busca = el.value; filtrarListaCampos(); return; }
+  if (el.id === "pl-rumo") { const n = plAgora(); if (n && n.rasc) { n.rasc.rumo = +el.value; salvar(); if (!PLT.raf) PLT.raf = requestAnimationFrame(() => { PLT.raf = 0; plPintar(); }); } return; }
   if (el.classList.contains("ct-n") && el.dataset.pf) { mudarPontoFixo(el); return; }
   if (el.classList.contains("ct-n")) {
     const ct = el.closest(".ct"); if (!ct) return;
@@ -5910,6 +5970,12 @@ document.addEventListener("change", e => {
     return;
   }
   if (el.dataset && el.dataset.rb) { aoMudarReg(el); return; }
+  if (el.id === "pl-data" || (el.dataset && el.dataset.plQ)) {                  /* plantio por dia */
+    const n = plAgora(), x = n && n.rasc; if (!x) return;
+    if (el.id === "pl-data") x.data = el.value;
+    else { x.quem = Object.keys(PL_QUEM).filter(q => q === el.dataset.plQ ? el.checked : x.quem.indexOf(q) >= 0); }
+    salvar(); plPintar(); return;
+  }
   if (el.dataset && el.dataset.b && (el.tagName === "SELECT" || el.type === "checkbox" || el.type === "date" || el.type === "time")) aoMudarBind(el, true);
   else if (el.dataset && el.dataset.b) aoMudarBind(el, true);
 });
@@ -5986,6 +6052,7 @@ document.addEventListener("click", async e => {
 });
 
 async function acao(a, b, id){
+  if (a.startsWith("pl-")) return plAcao(a, b, id);
   const i = inspPor(S.inspId);
   switch (a) {
     case "ir": {
@@ -5994,6 +6061,7 @@ async function acao(a, b, id){
       return ir(para);
     }
     case "voltar": return voltarPara(b.dataset.para);
+    case "ir-plantio": PLT.campo = null; Object.keys(ZMS).forEach(k => { if (k.startsWith("pl")) delete ZMS[k]; }); return ir("plantio", {campoId:id});
     case "pf-rep-menos": {           /* v2.5: tirar a última repetição (apaga os valores dela, com confirmação) */
       if (!i) return;
       const n = pfReps(i); if (n <= 1) return;
@@ -6033,7 +6101,7 @@ async function acao(a, b, id){
       const c = campoAtual(); if (!c) return;
       c.isoGlebas = Array.isArray(c.isoGlebas) ? c.isoGlebas : []; c.isoContratos = Array.isArray(c.isoContratos) ? c.isoContratos : [];
       if (a === "iso-add") {
-        const v = normContrato((document.getElementById("iso-novo") || {}).value || "");
+        const v = codigoInteiro((document.getElementById("iso-novo") || {}).value || "");
         if (!v) { aviso("Digite o código do contrato ao lado"); return; }
         if (!c.isoContratos.includes(v)) c.isoContratos.push(v);
       } else {
@@ -6046,7 +6114,7 @@ async function acao(a, b, id){
     case "pf-linha": {             /* v2.5 (etapa 20): pôr/tirar linha de fêmea ou de macho */
       if (!i) return;
       const pf = i.pontoFixo, q = pfQtd(i), fem = b.dataset.t === "f", d = num(b.dataset.d);
-      if (d > 0) { if (fem) pf.nf = Math.min(8, q.nf + 1); else pf.nm = Math.min(3, q.nm + 1); tocar(i); salvar(); render(); return; }
+      if (d > 0) { if (fem) pf.nf = Math.min(8, q.nf + 1); else pf.nm = Math.min(2, q.nm + 1); tocar(i); salvar(); render(); return; }
       const ks = fem ? ["F" + q.nf] : ["A", "B", "L1", "L2"].map(x => "M" + q.nm + "P-" + x);
       const cheias = ks.filter(k => pfTemDado(pf[k])).length;
       const nome = fem ? "Fêmea " + q.nf : "Macho " + q.nm;
@@ -6431,10 +6499,11 @@ async function enviarAoPC(modo){
   await assinarPendentes(false);
   const tudo = !!(document.getElementById("enviar-tudo") || {}).checked;
   const novas = inspsParaEnviar();
-  const soNovas = !tudo && novas.length > 0;
+  const nPl = plPendentes(), plTxtMandados = nPl ? " e " + plConta(nPl) : "";
+  const soNovas = !tudo && (novas.length > 0 || nPl > 0);
   const pac = pacoteParaPC(soNovas);
   pac.fotos = await fotosDoPacote(pac.inspecoes.concat(pac.registros || []));
-  if (!pac.inspecoes.length && !pac.campos.length) { aviso("Nada para enviar — as inspeções de exemplo não vão para o PC"); return; }
+  if (!pac.inspecoes.length && !pac.campos.length && !nPl) { aviso("Nada para enviar — as inspeções de exemplo não vão para o PC"); return; }
   const nome = MARCA_ARQ + "caderneta_" + carimbo() + ".vana.json";
   const texto = await textoProtegido(montarPacote(pac), true);           /* v2.5: protegido com a chave do PC */
   if (texto == null) { aviso("Envio cancelado"); return; }
@@ -6444,7 +6513,7 @@ async function enviarAoPC(modo){
   marcarEnviadas(pac.inspecoes);
   render();
   const txt = {compartilhado:"Arquivo compartilhado", baixado:"Arquivo salvo em Downloads", salvo:"Arquivo salvo", copiado:"Conteúdo copiado"}[r] || "Arquivo gerado";
-  aviso(txt + " · " + pac.inspecoes.length + " inspeção(ões)");
+  aviso(txt + " · " + pac.inspecoes.length + " inspeção(ões)" + plTxtMandados);
 }
 
 /* v2.5 (02/12): inspeção contada na gleba errada (G2 no lugar da G1) — passa para o campo certo,
@@ -6558,7 +6627,8 @@ async function enviarNuvem(trocar){
   const lista = Array.from(new Set(inspsNaoSeguras().concat(inspsParaEnviar())));
   const pac = pacoteParaPC(true, lista);
   pac.fotos = await fotosDoPacote(pac.inspecoes.concat(pac.registros || []));
-  if (!pac.inspecoes.length && !pac.campos.length && !(pac.registros || []).length && !(pac.eventos || []).length) {
+  const nPl = plPendentes(true);
+  if (!pac.inspecoes.length && !pac.campos.length && !(pac.registros || []).length && !(pac.eventos || []).length && !nPl) {
     aviso("Nada para enviar: tudo já está seguro no PC"); return; }
   const texto = await textoProtegido(montarPacote(pac), true);
   if (texto == null) { aviso("Envio cancelado"); return; }
@@ -6583,7 +6653,7 @@ async function enviarNuvem(trocar){
   }
   marcarEnviadas(pac.inspecoes);
   DB.cfg.ultimoNuvem = Date.now(); salvar(); render();
-  aviso("Gravado na nuvem (" + (h.name || nomeArqNuvem()) + ") · " + pac.inspecoes.length + (pac.inspecoes.length === 1 ? " inspeção" : " inspeções") + ". No PC: ⟳ Nuvem.");
+  aviso("Gravado na nuvem (" + (h.name || nomeArqNuvem()) + ") · " + pac.inspecoes.length + (pac.inspecoes.length === 1 ? " inspeção" : " inspeções") + (nPl ? " e " + plConta(nPl) : "") + ". No PC: ⟳ Nuvem.");
 }
 async function receberNuvem(trocar){
   if (!fsaReceber()) return receberArquivo();
@@ -6647,7 +6717,7 @@ async function compartilharCampos(idCampo){
 function pacoteCompartilhado(ids, comInsp, comLimite){
   const meu = DB.usuario ? DB.usuario.codigo : "", sel = new Set(ids);
   const campos = DB.campos.filter(c => sel.has(c.id) && !c.exemplo).map(c => {
-    const x = Object.assign(clone(c), {dono:c.dono || meu});
+    const x = Object.assign(clone(c), {dono:c.dono || meu, plantioRasc:null});
     if (comLimite === false) { x.limite = null; x.limiteNome = ""; x.divisao = null; }
     return x;
   });
@@ -6675,7 +6745,7 @@ function juntarPontosInsp(local, vinda, ppp){
 function juntarCompartilhado(d){
   const meu = DB.usuario ? DB.usuario.codigo : "";
   const de = (d.usuario && d.usuario.codigo) ? String(d.usuario.codigo) : "";
-  const r = {campos:0, camposIguais:0, inspecoes:0, juntadas:0, limites:0};
+  const r = {campos:0, camposIguais:0, inspecoes:0, juntadas:0, limites:0, plantio:0};
   const mapaId = {};
   (d.campos || []).map(normalizarCampo).forEach(c => {
     if (!c.dono) c.dono = de || meu;
@@ -6694,9 +6764,11 @@ function juntarCompartilhado(d){
       ["hibrido", "fazenda", "cooperante", "municipio", "pivo", "rc", "at", "proporcao", "area", "safra"].forEach(k => {
         if ((x[k] === "" || x[k] == null) && c[k] !== "" && c[k] != null) x[k] = c[k]; });
       if (c.caminho && c.caminho.forma && !(x.caminho && x.caminho.forma)) x.caminho = c.caminho;
+      r.plantio += plJuntar(x, c.plantio);
       return;
     }
     if (Array.isArray(c.limite) && c.limite.length) r.limites++;
+    (c.plantio || []).forEach(t => { delete t.duvida; t.enviadoEm = t.seguroPC = 0; if (plDono(c) !== meu) t.colega = num(t.alterado); });
     DB.campos.push(c); mapaId[c.id] = c.id; r.campos++;
   });
   (d.inspecoes || []).map(normalizarInsp).forEach(i => {
@@ -6735,7 +6807,7 @@ async function receberCompartilhado(d, nomeArq, silencioso){
   salvar();
   const resumo = r.campos + (r.campos === 1 ? " campo novo" : " campos novos") + (r.camposIguais ? ", " + r.camposIguais + " já estava" + (r.camposIguais === 1 ? "" : "m") + " aqui" : "") + "; " +
     r.inspecoes + (r.inspecoes === 1 ? " inspeção nova" : " inspeções novas") + (r.juntadas ? ", " + r.juntadas + (r.juntadas === 1 ? " juntada" : " juntadas") + " com a daqui" : "") +
-    (r.limites ? "; " + r.limites + (r.limites === 1 ? " limite" : " limites") + " de campo" : "") + ".";
+    (r.limites ? "; " + r.limites + (r.limites === 1 ? " limite" : " limites") + " de campo" : "") + (r.plantio ? "; " + plConta(r.plantio) : "") + ".";
   if (silencioso) return resumo;
   PILHA.length = 0; ir("campos", null, {substituir:true});
   dialogo({titulo:"Recebido de " + de, texto:resumo});
@@ -6785,6 +6857,7 @@ async function processarRecebido(d, nomeArq, silencioso){
     if (d.licenca && typeof d.licenca === "object" && !outro) DB.licenca = d.licenca;                            /* v2.5: licença do PC */
     const r = receberPacote(d, up);
     { const seg = aplicarRecibo(d.recibo, up ? up.codigo : ""); if (seg) extra += " " + seg + (seg === 1 ? " inspeção confirmada" : " inspeções confirmadas") + " no PC."; }
+    extra += r.plantio.texto;
     if (!outro) {
       const ed = aplicarEdicoesPC(d.edicoesPC);
       const nr = restaurarDoPC(d.inspecoesPC);                       /* v2.5 (etapa 20) */
@@ -7411,9 +7484,9 @@ async function trocarWifi(){
   try {
     const ola = await acharPC();
     if (!!ola.teste !== !!TESTE) throw new Error(ola.teste ? "O programa do PC está em MODO TESTE e esta Caderneta é a de uso real." : "Esta é a Caderneta de TESTE e o programa do PC está no uso real.");
-    const novas = inspsParaEnviar(), pac = pacoteParaPC(novas.length > 0);
+    const novas = inspsParaEnviar(), nPl = plPendentes(true), pac = pacoteParaPC(novas.length > 0 || nPl > 0);
     let txtEnv = "nada novo para enviar";
-    if (pac.inspecoes.length || pac.campos.length || (pac.registros || []).length || (pac.eventos || []).length || (pac.colheitas || []).length) {
+    if (pac.inspecoes.length || pac.campos.length || (pac.registros || []).length || (pac.eventos || []).length || (pac.colheitas || []).length || nPl) {
       pac.fotos = await fotosDoPacote(pac.inspecoes.concat(pac.registros || []));
       const corpo = await textoProtegido(montarPacote(pac), false);       /* v2.5: protegido quando pareado */
       const env = await pedirWifi("/vana/enviar", {method:"POST", headers:{"Content-Type":"application/json"}, body:corpo});
@@ -7423,6 +7496,7 @@ async function trocarWifi(){
     if (d && d.formato === FORMATO_VANA) { const a = abrirPacote(d); if (a.erro) throw new Error(a.erro); }
     const r = await processarRecebido(d, "Wi-Fi", true);
     WIFI.ultima = Date.now();
+    { const av = document.querySelector(".aviso"); if (av) av.remove(); }        /* "Conectando…" */
     render();
     dialogo({titulo:"Troca pelo Wi-Fi feita", texto:txtEnv + ". " + (r || "Campos, agenda e recibo recebidos.")});
   } catch (e) {
@@ -7710,7 +7784,7 @@ async function aplicarDivisao(c, glebas, par){
     let x = antes.find(y => normGleba(y.gleba) === g.gleba);
     if (!x) {
       x = Object.assign(novoCampo(), clone(c), {id:uid(), gleba:g.gleba, origem:"celular", historico:[], nPontos:"", criado:em,
-        caminho:{forma:"", graus:null, espelho:false}, divisao:null});
+        caminho:{forma:"", graus:null, espelho:false}, divisao:null, plantio:[], plantioRasc:null});
       DB.campos.push(x);
     }
     const aneis = (g.aneis || [g.anel]).map(a => a.map(p => [+(+p[0]).toFixed(7), +(+p[1]).toFixed(7)]));
@@ -7722,6 +7796,514 @@ async function aplicarDivisao(c, glebas, par){
   sobram.filter(x => !inspsDoCampo(x.id).length && x.origem === "celular").forEach(x => { DB.campos.splice(DB.campos.indexOf(x), 1); });
   c.divisao = Object.assign({}, dv, {glebas:glebas.map(g => g.gleba)}); c.alterado = em;
   salvar(); render(); aviso("Campo dividido: " + glebas.map(g => g.gleba).join(", "));
+}
+
+/* plantio.js */
+/* ---------------------------------------------------------------- plantio por dia (v2.5, 23/12)
+   Máscara de visualização: que parte do campo foi plantada em cada dia. Não muda datas, pontos,
+   caminhamento nem glebas. A conta é a mesma do PC (cronograma/plantio.py); o teste compara as duas.
+   Cada campo guarda os seus dias em c.plantio = [{id, data, quem:[F, M1, M2], modo, ini, fim, partes}]
+   (ini e fim em [lon, lat]) e o dia que está sendo marcado em c.plantioRasc. */
+const PL_QUEM = {F:"Fêmea", M1:"Macho 1", M2:"Macho 2"};
+const PL_CORES = [["#F9C62B", "#3A2600"], ["#F28A1C", "#3A2600"], ["#D3302B", "#FFFFFF"], ["#86184A", "#FFFFFF"], ["#6A2C91", "#FFFFFF"],
+                  ["#3F3FA6", "#FFFFFF"], ["#1F78C1", "#FFFFFF"], ["#0B7F79", "#FFFFFF"], ["#2F7D32", "#FFFFFF"], ["#9CC43C", "#1E2A00"]];
+const PL_MALHA = 150, PL_FOLGA = 0.03, PL_LASCA = 0.015, PL_MIN = 5;
+/* malha de pontos sobre o campo: {nx, ny, xs, ys} em metros */
+function plMascara(M, xy, poligonos){
+  const m = new Uint8Array(M.nx * M.ny), p = new Uint8Array(M.nx);
+  poligonos.forEach(pol => {
+    const aneis = pol.map(a => a.map(xy));
+    for (let l = 0; l < M.ny; l++) {
+      const y = M.ys[l];
+      aneis.forEach((a, k) => {
+        const d = k ? new Uint8Array(M.nx) : p.fill(0);
+        for (let i = 0; i < a.length; i++) {
+          const [x0, y0] = a[i], [x1, y1] = a[(i + 1) % a.length];
+          if ((y0 > y) === (y1 > y)) continue;
+          const xc = (x1 - x0) * (y - y0) / (y1 - y0) + x0;
+          for (let c = 0; c < M.nx && M.xs[c] < xc; c++) d[c] ^= 1;
+        }
+        if (k) for (let c = 0; c < M.nx; c++) if (d[c]) p[c] = 0;
+      });
+      for (let c = 0; c < M.nx; c++) if (p[c]) m[l * M.nx + c] = 1;
+    }
+  });
+  return m;
+}
+/* a faixa do ponto onde começou até onde parou, de lado a lado, no sentido do começo para o fim */
+function plFaixa(M, xy, ll, regiao, livre, ini, fim, rumo){
+  const a = xy(ini), b = xy(fim); let dist = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (dist < PL_MIN) throw new Error("O começo e o fim estão no mesmo lugar.");
+  let ux = (b[0] - a[0]) / dist, uy = (b[1] - a[1]) / dist;
+  if (rumo != null) {                                 /* girada à mão */
+    ux = Math.sin(rumo * Math.PI / 180); uy = Math.cos(rumo * Math.PI / 180); dist = (b[0] - a[0]) * ux + (b[1] - a[1]) * uy;
+    if (dist < 0) { ux = -ux; uy = -uy; dist = -dist; }
+    if (dist < PL_MIN) throw new Error("Assim o começo e o fim ficam na mesma linha: gire a faixa mais um pouco.");
+  }
+  const N = M.nx * M.ny, t = new Float64Array(N);
+  let tMin = Infinity, tMax = -Infinity, nReg = 0;
+  for (let i = 0; i < N; i++) {
+    t[i] = (M.xs[i % M.nx] - a[0]) * ux + (M.ys[(i / M.nx) | 0] - a[1]) * uy;
+    if (regiao[i]) { nReg++; if (t[i] < tMin) tMin = t[i]; if (t[i] > tMax) tMax = t[i]; }
+  }
+  let t0 = 0, t1 = dist;
+  if (nReg) {
+    const larg = tMax - tMin, folga = PL_FOLGA * larg;
+    /* sobra só uma lasca entre a marca e a borda (ou o dia vizinho)? Então ela é deste dia */
+    const encosta = longe => { let r = 0, l = 0; for (let i = 0; i < N; i++) if (regiao[i] && longe(t[i])) { r++; if (livre[i]) l++; } return !r || l < 0.1 * r; };
+    const c0 = t0, c1 = t1;
+    if (encosta(v => v >= c0 - 2 * folga && v < c0 - folga)) t0 -= folga;
+    if (encosta(v => v > c1 + folga && v <= c1 + 2 * folga)) t1 += folga;
+    let nA = 0, mA = Infinity, nD = 0, mD = -Infinity;
+    for (let i = 0; i < N; i++) if (livre[i]) { if (t[i] < t0) { nA++; if (t[i] < mA) mA = t[i]; } if (t[i] > t1) { nD++; if (t[i] > mD) mD = t[i]; } }
+    if (nA && nA <= PL_LASCA * nReg && t0 - mA <= 0.1 * larg) t0 = mA;
+    if (nD && nD <= PL_LASCA * nReg && mD - t1 <= 0.1 * larg) t1 = mD;
+  }
+  const forma = new Uint8Array(N); for (let i = 0; i < N; i++) forma[i] = t[i] >= t0 && t[i] <= t1 ? 1 : 0;
+  const w = 2 * Math.max(M.xs[M.nx - 1] - M.xs[0], M.ys[M.ny - 1] - M.ys[0]) + dist;
+  return {forma, quad:[[t0, -w], [t1, -w], [t1, w], [t0, w]].map(([s, v]) => ll([a[0] + ux * s - uy * v, a[1] + uy * s + ux * v]))};
+}
+/* tira a beirada da mancha até sobrar só o miolo: o texto não cai num estreito (o "8") */
+function plMiolo(M, m){
+  let n = 0; for (let i = 0; i < m.length; i++) n += m[i];
+  const alvo = 0.12 * n, X = M.nx, Y = M.ny;
+  while (n > alvo) {
+    const q = new Uint8Array(m.length); let k = 0;
+    for (let y = 1; y < Y - 1; y++) for (let x = 1; x < X - 1; x++) { const i = y * X + x; if (m[i] && m[i - 1] && m[i + 1] && m[i - X] && m[i + X]) { q[i] = 1; k++; } }
+    if (!k) break;
+    m = q; n = k;
+  }
+  return m;
+}
+/* base = {regioes:[[gleba, [[anel, furo…]…]]…], areaCad, avisos}; "" = o campo inteiro.
+   Onde dois dias se cruzam vale o primeiro. Mesma data = mesmo número e mesma cor em toda parte. */
+function plCalcular(base, trechos, quem, ver){
+  const reg = new Map(base.regioes); if (!reg.has(ver)) ver = "";
+  const aneis = [].concat.apply([], base.regioes.map(r => r[1].map(p => p[0]))), todos = [].concat.apply([], aneis);
+  const lat0 = todos.reduce((s, p) => s + p[1], 0) / todos.length, lon0 = todos.reduce((s, p) => s + p[0], 0) / todos.length;
+  const kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540;
+  const xy = p => [(p[0] - lon0) * kx, (p[1] - lat0) * ky], ll = q => [lon0 + q[0] / kx, lat0 + q[1] / ky];
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  todos.forEach(p => { const q = xy(p); x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); });
+  const passo = Math.max(x1 - x0, y1 - y0) / PL_MALHA; if (!(passo > 0)) throw new Error("Limite sem área.");
+  const eixo = (a, b) => { const v = [], n = Math.ceil((b - (a + passo / 2)) / passo); for (let i = 0; i < n; i++) v.push(a + passo / 2 + i * passo); return v; };
+  const M = {xs:eixo(x0, x1), ys:eixo(y0, y1)}; M.nx = M.xs.length; M.ny = M.ys.length;
+  const N = M.nx * M.ny, mr = new Map(), tudo = new Uint8Array(N), conta = m => { let n = 0; for (let i = 0; i < N; i++) n += m[i]; return n; };
+  base.regioes.forEach(([g, ps]) => { const m = plMascara(M, xy, ps); mr.set(g, m); for (let i = 0; i < N; i++) if (m[i]) tudo[i] = 1; });
+  const nTudo = conta(tudo); if (!nTudo) throw new Error("Limite sem área.");
+  const vista = ver ? mr.get(ver) : tudo, avisos = (base.avisos || []).slice(), cad = num(base.areaCad);
+  let ha = passo * passo / 1e4; const des = nTudo * ha;
+  if (cad && cad / des >= 0.8 && cad / des <= 1.25) ha *= cad / des;
+  else if (cad) avisos.push("O limite tem " + fmtNum(des, 1) + " ha e o cadastro " + fmtNum(cad, 1) + " ha: usei a área do limite.");
+  const meus = trechos.filter(t => t.data && (t.quem || []).indexOf(quem) >= 0)
+    .sort((a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : (a.k === "novo") - (b.k === "novo") || num(a.em) - num(b.em));
+  const datas = Array.from(new Set(meus.map(t => t.data))).sort(), livre = tudo.slice();
+  const faixas = meus.map(t => {
+    const g = t.gleba || "", dia = datas.indexOf(t.data) + 1, cor = PL_CORES[(dia - 1) % PL_CORES.length];
+    const f = {k:t.k || t.id, id:t.id, gleba:g, dia, data:t.data, cor:cor[0], txt:cor[1], modo:t.modo, ha:0, centro:null, poligonos:[]};
+    const r = g ? mr.get(g) : tudo;
+    if (!r) { avisos.push(dataCurta(t.data) + ": a gleba " + g + " não tem mais limite. Edite ou apague esse dia."); return f; }
+    let forma;
+    if (t.modo === "marca") {
+      const lr = new Uint8Array(N); for (let i = 0; i < N; i++) lr[i] = livre[i] & r[i];
+      const x = plFaixa(M, xy, ll, r, lr, t.ini, t.fim, t.rumo); forma = x.forma; f.poligonos = [x.quad];
+    } else if (t.modo === "arquivo") { forma = plMascara(M, xy, (t.partes || []).map(a => [a])); f.poligonos = t.partes || []; }
+    else { forma = r; const m = 0.1 * Math.max(x1 - x0, y1 - y0); f.poligonos = [[[x0 - m, y0 - m], [x1 + m, y0 - m], [x1 + m, y1 + m], [x0 - m, y1 + m]].map(ll)]; }
+    let n = 0, sx = 0, sy = 0; const novo = new Uint8Array(N);
+    for (let i = 0; i < N; i++) if (forma[i] && r[i] && livre[i]) { livre[i] = 0; if (vista[i]) { novo[i] = 1; n++; sx += M.xs[i % M.nx]; sy += M.ys[(i / M.nx) | 0]; } }
+    f.ha = n * ha;
+    if (n) {
+      const m = plMiolo(M, novo), longe = i => m[i] ? (M.xs[i % M.nx] - sx) ** 2 + (M.ys[(i / M.nx) | 0] - sy) ** 2 : Infinity;
+      let dm = Infinity, b = 0; sx /= n; sy /= n;
+      for (let i = 0; i < N; i++) dm = Math.min(dm, longe(i));
+      while (longe(b) > dm + 1e-3) b++;                /* empate (campo simétrico): o primeiro, como no PC */
+      f.centro = ll([M.xs[b % M.nx], M.ys[(b / M.nx) | 0]]);
+    }
+    return f;
+  });
+  const total = conta(vista) * ha, feito = faixas.reduce((s, f) => s + f.ha, 0);
+  const grupos = base.regioes.filter(([g]) => !ver || g === ver).map(([g, ps]) => ({gleba:g, poligonos:ps, faixas:faixas.filter(f => f.poligonos.length && (f.gleba === "" || f.gleba === g)).map(f => f.k)}));
+  return {quem, ver, faixas, grupos, total, feito, dias:datas.length, completo:!!faixas.length && feito >= 0.995 * total, avisos,
+          resumo:faixas.length ? "Plantado: " + fmtNum(feito, 1) + " de " + fmtNum(total, 1) + " ha (" + fmtNum(feito / total * 100, 0) + "%)" : "Nenhum dia marcado ainda."};
+}
+/* confere o que está sendo marcado; devolve a mensagem do erro ou "" */
+function plConferir(t, hoje){
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(t.data || "")) return "Informe o dia do plantio.";
+  if (t.data > hoje) return "Esse dia ainda não chegou: marque só o que já foi plantado.";
+  if (!(t.quem || []).length) return "Marque o que foi plantado: fêmea, macho 1 ou macho 2.";
+  if (t.modo === "marca" && !t.ini) return "Falta marcar onde começou.";
+  if (t.modo === "marca" && !t.fim) return "Falta marcar onde parou.";
+  return "";
+}
+/* fim plantio.js */
+
+/* os campos do mesmo contrato (o pivô inteiro e as glebas), do mesmo dono */
+function plGrupo(c){
+  const cod = normContrato(c.codigo);
+  return DB.campos.filter(x => x === c || (cod && !x.exemplo && normContrato(x.codigo) === cod && plDono(x) === plDono(c)))
+    .sort((a, b) => String(a.gleba || "").localeCompare(String(b.gleba || "")));
+}
+function plBase(c){
+  const g = plGrupo(c), mae = g.find(x => !x.gleba), regioes = [], avisos = [], sem = [];
+  const b = plDoPC(c).base;                          /* contorno do PC: só vem quando não cabe num anel (dois pivôs separados, furo) */
+  if (b && g.every(x => !x.gleba || b.regioes.some(r => r[0] === normGleba(x.gleba)))) return {regioes:b.regioes, avisos, areaCad:num(b.area)};
+  g.filter(x => x.gleba).forEach(x => { const f = formaDoCampo(x); if (f) regioes.push([normGleba(x.gleba), f.aneis.map(a => [a])]); else sem.push(x.gleba); });
+  const f = mae && formaDoCampo(mae);
+  if (f && (f.real || !regioes.length)) regioes.unshift(["", f.aneis.map(a => [a])]);
+  if (!regioes.length) return null;
+  if (f && !f.real && regioes[0][0] === "") avisos.push("Este contrato não tem limite importado: usei um círculo com a área do cadastro.");
+  if (sem.length) avisos.push(sem.join(", ") + " sem limite: não dá para marcar separado.");
+  const soma = g.filter(x => x.gleba && formaDoCampo(x)).reduce((s, x) => s + num(x.area), 0);
+  return {regioes, avisos, areaCad:(mae && num(mae.area)) || g.reduce((v, x) => v || (x.gleba ? num(x.areaPivo) : 0), 0) || soma || 0};
+}
+/* ------- troca com o PC (as regras estão em cronograma/plantio_troca.py)
+   Dia lançado ou corrigido no PC: aqui só mostra, e fica em DB.plantioPC["dono|contrato"] = {dias, base}.
+   Dia lançado aqui fica no campo; o PC devolve o recibo (t.seguroPC), a dúvida (t.duvida) ou que ele saiu. */
+function plDono(c){ return c.dono || (DB.usuario ? DB.usuario.codigo : ""); }
+function plDoPC(c){ return (DB.plantioPC || {})[plDono(c) + "|" + normContrato(c.codigo)] || {dias:[]}; }
+function plTrechos(c){
+  const meus = [].concat.apply([], plGrupo(c).map(x => (x.plantio || []).map(t => Object.assign({}, t, {k:t.id, gleba:normGleba(x.gleba) || "", campoId:x.id}))));
+  const ids = new Set(meus.map(t => t.id).concat((DB.plantioFora || []).map(f => f.id)));
+  return meus.concat(plDoPC(c).dias.filter(t => !ids.has(t.id)).map(t => Object.assign({}, t, {k:t.id, pc:true})));
+}
+const PL_ESTADO = {pc:"lançado no PC: aqui só mostra", local:"só neste celular: falta mandar ao PC", enviada:"enviado, falta o recibo do PC", segura:"✓ já está no PC",
+                   duvida:"<b>diferente no PC: responda no computador</b>", colega:"marcado no celular do colega"};
+function plEstado(t){
+  if (t.pc) return "pc";
+  if (t.duvida && t.duvida === num(t.alterado)) return "duvida";
+  if (t.colega && t.colega === num(t.alterado)) return "colega";
+  return num(t.seguroPC) >= num(t.alterado) ? "segura" : num(t.enviadoEm) >= num(t.alterado) ? "enviada" : "local";
+}
+function plConta(n){ return n + (n === 1 ? " dia de plantio" : " dias de plantio"); }
+/* o que falta mandar (dia novo, corrigido ou apagado); com semRecibo, também o que foi e o PC ainda não confirmou */
+function plPendentes(semRecibo){
+  let n = (DB.plantioFora || []).filter(f => semRecibo || !f.enviadoEm).length;
+  DB.campos.forEach(c => { if (!c.exemplo) (c.plantio || []).forEach(t => { const e = plEstado(t); if (e === "local" || (semRecibo && e === "enviada")) n++; }); });
+  return n;
+}
+function plParaPC(){
+  const l = [];
+  DB.campos.forEach(c => { if (!c.exemplo && normContrato(c.codigo)) (c.plantio || []).forEach(t => l.push({id:t.id, contrato:normContrato(c.codigo), gleba:normGleba(c.gleba) || "", dono:plDono(c),
+    data:t.data, quem:t.quem, modo:t.modo, ini:t.ini || null, fim:t.fim || null, rumo:t.rumo == null ? null : t.rumo, partes:t.partes || [], alterado:num(t.alterado), seguro:num(t.seguroPC), viu:t.viu || []})); });
+  return l;
+}
+/* onde o PC já lançou, o celular não lança: o dia novo não pode tirar área de um dia do PC */
+function plTiraDoPC(base, outros, novo){
+  if (!outros.some(t => t.pc)) return null;
+  for (const q of novo.quem) {
+    const de = {}; plCalcular(base, outros, q, "").faixas.forEach(f => { de[f.k] = f.ha; });
+    const f = plCalcular(base, outros.concat([novo]), q, "").faixas.find(x => de[x.k] > 0 && outros.some(t => t.pc && t.id === x.k) && x.ha < 0.85 * de[x.k]);
+    if (f) return f;
+  }
+  return null;
+}
+function plLimpo(x){
+  const pt = p => Array.isArray(p) && isFinite(p[0]) && isFinite(p[1]) ? [+p[0], +p[1]] : null;
+  const t = {id:String(x.id), data:String(x.data), quem:Object.keys(PL_QUEM).filter(q => (x.quem || []).indexOf(q) >= 0), modo:x.modo, ini:pt(x.ini), fim:pt(x.fim),
+             rumo:x.rumo == null ? null : num(x.rumo), partes:(Array.isArray(x.partes) ? x.partes : []).map(a => a.map(pt).filter(Boolean)).filter(a => a.length > 2)};
+  const bom = /^\d{4}-\d\d-\d\d$/.test(t.data) && t.quem.length && (t.modo === "resto" || (t.modo === "marca" && t.ini && t.fim) || (t.modo === "arquivo" && t.partes.length));
+  return bom ? t : null;
+}
+/* o pacote do PC: os dias dele, os meus que ele confirmou, os que saíram e os que ele ainda vai perguntar */
+function plReceber(d, dono){
+  const r = {sairam:0, duvidas:0, texto:""};
+  if (!Array.isArray(d.plantios)) return r;                                   /* PC de versão anterior: nada muda aqui */
+  const dn = dono ? dono.codigo : DB.usuario ? DB.usuario.codigo : "", cods = new Set((d.campos || []).map(c => normContrato(c.codigo)));
+  const meus = DB.campos.filter(c => !c.exemplo && plDono(c) === dn), acha = id => { for (const c of meus) { const t = (c.plantio || []).find(q => q.id === id); if (t) return {c, t}; } return null; };
+  meus.forEach(c => (c.plantio || []).forEach(t => { delete t.duvida; }));       /* o PC diz de novo, a cada troca, o que ainda vai perguntar */
+  const tira = (c, id) => { c.plantio = c.plantio.filter(q => q.id !== id); if (c.plantioRasc && c.plantioRasc.id === id) c.plantioRasc = null; };
+  const sai = new Set();
+  (d.plantiosFora || []).forEach(f => {
+    sai.add(String(f.id));
+    const a = acha(String(f.id)); if (!a || num(a.t.alterado) > num(f.alterado)) return;
+    tira(a.c, a.t.id); if (f.motivo !== "igual") r.sairam++;
+  });
+  const doPC = new Set(d.plantios.filter(x => x.doPC).map(x => String(x.id)));
+  DB.plantioFora = (DB.plantioFora || []).filter(f => !sai.has(f.id) && !doPC.has(f.id));     /* o PC já sabe que eu apaguei, ou o dia agora é dele */
+  const apagados = new Set(DB.plantioFora.map(f => f.id)), lista = {};
+  d.plantios.forEach((x, i) => {
+    const t = plLimpo(x), cod = normContrato(x.contrato), gl = normGleba(x.gleba) || "", alt = num(x.alterado); if (!t || !cod) return;
+    const a = acha(t.id), dest = meus.find(c => normContrato(c.codigo) === cod && (normGleba(c.gleba) || "") === gl);
+    const guarda = () => (lista[cod] = lista[cod] || []).push(Object.assign(t, {gleba:gl, versao:String(x.versao || ""), alterado:alt, em:i}));
+    if (x.doPC) { if (a && num(a.t.alterado) <= alt) tira(a.c, t.id); guarda(); return; }     /* o meu mais novo continua: o PC vai perguntar */
+    if (apagados.has(t.id)) return;
+    if (a) {
+      if (num(a.t.alterado) > alt) return;
+      Object.assign(a.t, t, {alterado:alt, seguroPC:alt, enviadoEm:Math.max(num(a.t.enviadoEm), alt)}); delete a.t.duvida;
+      if (dest && dest !== a.c) { tira(a.c, t.id); (dest.plantio = dest.plantio || []).push(a.t); }       /* mudou de contrato ou de gleba no PC */
+    } else if (dest) (dest.plantio = dest.plantio || []).push(Object.assign(t, {origem:"celular", em:alt, alterado:alt, seguroPC:alt, enviadoEm:alt}));
+    else guarda();
+  });
+  DB.plantioPC = DB.plantioPC || {};
+  cods.forEach(cod => {
+    const b = (d.plantioBases || {})[cod], k = dn + "|" + cod;
+    if (lista[cod] || b) DB.plantioPC[k] = {dias:lista[cod] || [], base:b || null}; else delete DB.plantioPC[k];
+  });
+  (d.plantiosDuvida || []).forEach(q => { const a = acha(String(q.id)); if (a && num(a.t.alterado) === num(q.alterado)) { a.t.duvida = num(q.alterado); r.duvidas++; } });
+  if (r.sairam) r.texto += " " + plConta(r.sairam) + (r.sairam === 1 ? " saiu daqui: não ficou" : " saíram daqui: não ficaram") + " no PC.";
+  if (r.duvidas) r.texto += " " + plConta(r.duvidas) + (r.duvidas === 1 ? " está diferente" : " estão diferentes") + " no PC: responda no computador qual vale.";
+  return r;
+}
+/* campo que voltou do colega: entram os dias que ele marcou ou corrigiu */
+function plJuntar(c, dias){
+  let n = 0; const fora = new Set((DB.plantioFora || []).map(f => f.id));
+  (Array.isArray(dias) ? dias : []).forEach(x => {
+    const t = x && x.id && plLimpo(x); if (!t || fora.has(t.id)) return;
+    c.plantio = c.plantio || []; const v = c.plantio.find(q => q.id === t.id); if (v && num(v.alterado) >= num(x.alterado)) return;
+    const y = Object.assign(t, {origem:"celular", em:num(x.em), alterado:num(x.alterado), viu:Array.isArray(x.viu) ? x.viu : [], enviadoEm:v ? num(v.enviadoEm) : 0, seguroPC:v ? num(v.seguroPC) : 0});
+    if (plDono(c) !== (DB.usuario ? DB.usuario.codigo : "")) y.colega = num(y.alterado);        /* campo do colega: quem manda para o PC dele é ele */
+    if (v) c.plantio[c.plantio.indexOf(v)] = y; else c.plantio.push(y);
+    n++;
+  });
+  return n;
+}
+function plUsados(ts){ return Object.keys(PL_QUEM).filter(q => ts.some(t => (t.quem || []).indexOf(q) >= 0)); }
+/* o que a tela mostra agora: a gleba (ou o pivô inteiro), o campo onde se marca e o rascunho dele */
+const PLT = {ver:null, quem:"F", campo:null, r:null, tela:null, deTela:null, arr:null, erro:"", raf:0, tSat:0};
+function plAgora(){
+  const c = campoPor(S.campoId); if (!c) return null;
+  const g = plGrupo(c), glebas = g.filter(x => x.gleba);
+  if (PLT.campo !== c.id) { PLT.campo = c.id; PLT.ver = c.gleba ? normGleba(c.gleba) : ""; const u = plUsados(plTrechos(c)); PLT.quem = u[0] || "F"; }
+  if (PLT.ver && !glebas.some(x => normGleba(x.gleba) === PLT.ver)) PLT.ver = "";
+  const alvo = PLT.ver ? glebas.find(x => normGleba(x.gleba) === PLT.ver) : g.find(x => !x.gleba) || null;
+  const rasc = alvo && alvo.plantioRasc || null;
+  /* com glebas marca-se numa de cada vez; o pivô inteiro é para ver (e corrigir um dia marcado antes de dividir) */
+  return {c, glebas, alvo, rasc, soVer:!PLT.ver && glebas.length > 0 && !(rasc && rasc.id)};
+}
+function plRefazer(){
+  const n = plAgora(); if (!n) return null;
+  const base = plBase(n.c); PLT.erro = ""; PLT.r = null;
+  if (!base) return n;
+  const ts = plTrechos(n.c), x = n.rasc;
+  let com = ts;
+  if (x) {
+    PLT.erro = plConferir(x, hojeISO());
+    com = ts.filter(t => t.id !== x.id);
+    if (!PLT.erro) com = com.concat([Object.assign({}, x, {k:"novo", gleba:n.alvo.gleba ? normGleba(n.alvo.gleba) : ""})]);
+    else if (x.id) com = ts;
+    if (x.quem.length && x.quem.indexOf(PLT.quem) < 0) PLT.quem = x.quem[0];
+  }
+  try { PLT.r = plCalcular(base, com, PLT.quem, PLT.ver); }
+  catch (e) { PLT.erro = e.message; try { PLT.r = plCalcular(base, ts, PLT.quem, PLT.ver); } catch (y) {} }
+  return n;
+}
+const PL_W = 600;
+function plMapa(n){
+  const r = PLT.r, x = n.rasc, sat = glSatLigado(), W = PL_W, todos = [].concat.apply([], [].concat.apply([], r.grupos.map(g => g.poligonos.map(p => p[0]))));
+  const c0 = centroLL([todos]), P = projetor(c0.lat, c0.lon), q = todos.map(p => P.xy(p[1], p[0]));
+  const xs = q.map(p => p[0]), ys = q.map(p => p[1]), x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
+  const pad = Math.max(x1 - x0, y1 - y0) * 0.09 + 8, H = Math.round(W * Math.min(1.1, Math.max(0.75, (y1 - y0 + 2 * pad) / (x1 - x0 + 2 * pad))));
+  const k = Math.min(W / (x1 - x0 + 2 * pad), H / (y1 - y0 + 2 * pad)), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const tela = p => [W / 2 + (p[0] - cx) * k, H / 2 - (p[1] - cy) * k], deTela = (sx, sy) => [cx + (sx - W / 2) / k, cy - (sy - H / 2) / k];
+  const T = p => tela(P.xy(p[1], p[0])), F = p => { const t = T(p); return t[0].toFixed(1) + "," + t[1].toFixed(1); };
+  PLT.tela = T; PLT.deTela = (sx, sy) => { const m = deTela(sx, sy), l = P.ll(m[0], m[1]); return [+l.lon.toFixed(7), +l.lat.toFixed(7)]; };
+  PLT.sat = sat ? {P, deTela, tela, W, H} : null; PLT.k = k;
+  const zf = (t, extra, cls) => { const v = t[0].toFixed(1) + "," + t[1].toFixed(1); return '<g class="zf' + (cls || "") + '" data-t="' + v + '" transform="translate(' + v + ')"' + (extra || "") + ">"; };
+  const de = {}; r.faixas.forEach(f => { de[f.k] = f; });
+  const b = Math.max(1, Math.min(6, Math.sqrt(r.total * 1e4) * k * 0.011));
+  let s = '<svg id="pl-svg" viewBox="0 0 ' + W + " " + H + '" data-esc="' + k + '" role="img" aria-label="Mapa do plantio por dia">';
+  s += '<defs><filter id="pl-f" filterUnits="userSpaceOnUse" x="0" y="0" width="' + W + '" height="' + H + '"><feGaussianBlur stdDeviation="' + b.toFixed(1) + '"/></filter>' +
+    r.grupos.map((g, i) => '<clipPath id="pl-c' + i + '">' + g.poligonos.map(pol => '<path clip-rule="evenodd" d="' + pol.map(a => "M" + a.map(F).join("L") + "Z").join("") + '"/>').join("") + "</clipPath>").join("") + "</defs>";
+  s += '<rect width="' + W + '" height="' + H + '" fill="' + (sat ? "#5d6b55" : "var(--sup3)") + '"/><g id="pl-sat"></g>';
+  if (!sat) r.grupos.forEach(g => g.poligonos.forEach(pol => { s += '<polygon points="' + pol[0].map(F).join(" ") + '" fill="var(--campo)"/>'; }));
+  /* o primeiro dia por cima: onde dois se cruzam, a área é dele */
+  r.grupos.forEach((g, i) => { if (g.faixas.length) s += '<g clip-path="url(#pl-c' + i + ')"><g filter="url(#pl-f)">' + g.faixas.slice().reverse().map(kk => { const f = de[kk];
+    return f.poligonos.map(a => '<polygon points="' + a.map(F).join(" ") + '" fill="' + f.cor + '"' + (f.modo === "arquivo" ? ' stroke="' + f.cor + '" stroke-width="' + (2 * b).toFixed(1) + '"' : "") + "/>").join(""); }).join("") + "</g></g>"; });
+  r.grupos.forEach(g => g.poligonos.forEach(pol => { s += '<polygon points="' + pol[0].map(F).join(" ") + '" fill="none" stroke="' + (sat ? "#fff" : "var(--tinta2)") + '" stroke-width="3" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>'; }));
+  const marca = x && x.modo === "marca";
+  if (marca && x.ini && x.fim) s += '<polyline points="' + F(x.ini) + " " + F(x.fim) + '" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/>';
+  r.faixas.forEach(f => {
+    const px = Math.sqrt(f.ha * 1e4) * k; if (!f.centro || px < 34) return;
+    if (f.k === "novo" && marca && x.ini && x.fim) { const a = T(x.ini), z = T(x.fim); if (Math.hypot(a[0] - z[0], a[1] - z[1]) < 230) return; }
+    const L = px < 80 ? [f.dia + "º"] : px < 112 ? [f.dia + "º", dataCurta(f.data)] : [f.dia + "º", dataCurta(f.data), fmtNum(f.ha, 1) + " ha"];
+    s += zf(T(f.centro), ' fill="' + f.txt + '" stroke="' + f.cor + '"', " pl-txt") + L.map((l, i) => '<text y="' + ((i - (L.length - 1) / 2) * 23 + 7).toFixed(1) + '"' + (i ? "" : ' class="pl-n"') + ">" + esc(l) + "</text>").join("") + "</g>";
+  });
+  if (!PLT.ver) { const mm = [cx, cy]; r.grupos.filter(g => g.gleba).forEach(g => {       /* o nome da gleba na borda, do lado de fora */
+    const a = g.poligonos[0][0].map(p => P.xy(p[1], p[0])), m = centroide(a), u = [m[0] - mm[0], m[1] - mm[1]];
+    const p = a.reduce((z, w) => w[0] * u[0] + w[1] * u[1] > z[0] * u[0] + z[1] * u[1] ? w : z, a[0]);
+    s += zf(tela(p), "", " pl-gl") + '<text y="6">' + esc(g.gleba) + "</text></g>"; }); }
+  s += '<g id="pl-eu">' + plEu() + "</g>";
+  if (marca) [["ini", "começou", "#12805A"], ["fim", "parou", "#1B1B1B"]].forEach(([kk, rot, cor]) => { if (x[kk])
+    s += zf(T(x[kk]), ' data-pino="' + kk + '"', " pl-pino") + '<circle r="34" fill="transparent"/><circle r="13" fill="' + cor + '" stroke="#fff" stroke-width="4"/><text y="-22">' + rot + "</text></g>"; });
+  s += '<g class="zm-ov">' + mapaMoldura(W, H, k) + "</g></svg>";
+  return s;
+}
+/* a bolinha azul: onde você está agora, com o círculo da precisão */
+/* GPS valendo agora? Posição velha fica cinza: marcar por ela seria erro */
+function plGpsVale(){ const u = GPS.ult; return !!u && ["ok", "fraco", "ruim", "simulado"].indexOf(GPS.estado) >= 0 && Date.now() - u.t < 45000; }
+function plEu(){
+  const u = GPS.ult; if (!u || !PLT.tela) return "";
+  const vale = plGpsVale(), cor = vale ? "#2E9BFF" : "#8A94A3";
+  const t = PLT.tela([u.lon, u.lat]), f = t[0].toFixed(1) + "," + t[1].toFixed(1), z = PLT.z || 1;
+  return (vale ? '<circle cx="' + t[0].toFixed(1) + '" cy="' + t[1].toFixed(1) + '" r="' + Math.min(PL_W, (u.acc || 0) * PLT.k).toFixed(1) + '" fill="#2E9BFF" opacity=".25"/>' : "") +
+    '<g class="zf" data-t="' + f + '" transform="translate(' + f + ')' + (z > 1 ? " scale(" + (1 / Math.pow(z, 0.85)).toFixed(4) + ")" : "") + '"><circle r="12" fill="' + cor + '" stroke="#fff" stroke-width="4.5"/></g>';
+}
+/* satélite só do pedaço que está na tela: com zoom, imagem mais nítida */
+function plSatelite(){
+  const g = document.getElementById("pl-sat"), svg = document.getElementById("pl-svg"), s = PLT.sat; if (!g || !svg || !s) return;
+  const vb = svg.getAttribute("viewBox"), v = vb.split(/[\s,]+/).map(Number), r = svg.getBoundingClientRect();
+  if (g.dataset.vb === vb) return;
+  g.dataset.vb = vb;
+  g.innerHTML = satImagens(s.P, (sx, sy) => s.deTela(v[0] + sx / s.W * v[2], v[1] + sy / s.W * v[3]), s.tela, s.W, Math.max(320, Math.round(r.width * Math.min(2, window.devicePixelRatio || 1))));
+}
+/* distância (m) de você até o campo mostrado; 0 = dentro */
+function plLonge(){
+  const u = GPS.ult, r = PLT.r; if (!u || !r) return null;
+  const P = projetor(u.lat, u.lon); let d = Infinity;
+  r.grupos.forEach(g => g.poligonos.forEach(pol => { const a = pol[0].map(p => P.xy(p[1], p[0])); if (dentro([0, 0], a)) d = 0; else { const q = glMaisPerto(a, [0, 0]); d = Math.min(d, Math.hypot(q[0], q[1])); } }));
+  return d;
+}
+function plHtmlGps(){
+  const u = GPS.ult, est = GPS.estado, bom = plGpsVale(), min = u ? Math.max(1, Math.round((Date.now() - u.t) / 60000)) : 0;
+  let t, bt = "";
+  if (bom) { const d = plLonge(); t = "<b>Você está aqui</b> (bolinha azul) · ±" + Math.round(u.acc) + " m · " + (d == null ? "" : d === 0 ? "dentro do campo" : "fora do campo, a " + fmtDist(d)); }
+  else if (["ok", "fraco", "ruim"].indexOf(est) >= 0) t = "GPS sem atualizar há " + min + " min. A bolinha cinza é a <b>última posição</b>: fique a céu aberto.";
+  else if (est === "pedindo" || est === "sem-sinal") t = "Procurando o GPS… fique a céu aberto.";
+  else if (est === "parado") { t = "GPS desligado."; bt = '<button type="button" class="btn peq" data-a="pl-gps">' + ico("mira") + " Ligar GPS</button>"; }
+  else t = "Sem GPS aqui: marque tocando no mapa." + (GPS.motivo ? '<details class="como-ligar"><summary>Como ligar o GPS</summary><p class="peq" style="margin:6px 0 0">' + esc(GPS.motivo) + "</p></details>" : "");
+  return '<span class="chip-gps ' + classeGPS() + '"><i></i></span><span class="cresce peq">' + t + "</span>" + bt;
+}
+function plPrevia(n){
+  const x = n.rasc, f = x && PLT.r && PLT.r.faixas.find(q => q.k === "novo");
+  if (PLT.erro && x && !(x.modo === "marca" && !(x.ini && x.fim))) return '<b style="color:var(--r3)">' + esc(PLT.erro) + "</b>";
+  if (f) return f.ha > 0 ? "<b>Este dia: " + fmtNum(f.ha, 1) + " ha</b>" : '<b style="color:var(--r3)">Nada para pintar: fora do campo ou já plantado em outro dia.</b>';
+  return !x ? "" : esc(!x.ini ? "Vá até onde a plantadeira começou e toque em “Começou aqui”. Ou toque no mapa." : !x.fim ? "Começo marcado. Quando parar, toque em “Parou aqui”. Pode sair desta tela: fica guardado." : "");
+}
+function telaPlantio(){
+  const n = plRefazer(); if (!n) { S.tela = "campos"; return telaCampos(); }
+  const {c, glebas, alvo, rasc:x, soVer} = n, r = PLT.r;
+  let h = '<div class="cab">' + voltar("campo") + '<div class="cresce"><h2>Plantio por dia</h2><div class="sub">' + esc(c.codigo || "Campo") + (glebas.length ? "" : c.gleba ? " " + esc(c.gleba) : "") + " · só para ver, não muda datas nem pontos</div></div></div><div class=\"pilha\">";
+  if (!r) return h + '<div class="nota">' + esc(PLT.erro || "Para marcar, importe o limite do campo (KML) ou informe a coordenada do pivô e a área.") + "</div></div>";
+  const seg = (atr, op, v, rot) => '<div class="seg pl-seg" role="group" aria-label="' + rot + '">' + op.map(o => '<button type="button" data-a="' + atr + '" data-v="' + o[0] + '" aria-pressed="' + (o[0] === v) + '">' + esc(o[1]) + "</button>").join("") + "</div>";
+  if (glebas.length) h += seg("pl-ver", [["", "Pivô inteiro"]].concat(glebas.filter(g => formaDoCampo(g)).map(g => [normGleba(g.gleba), g.gleba])), PLT.ver, "O que mostrar");
+  if (!x || soVer) h += seg("pl-quem", Object.keys(PL_QUEM).map(q => [q, PL_QUEM[q]]), PLT.quem, "Parental mostrado");
+  h += '<div><div class="mapa zoom pl-mapa' + (PLT.sat !== null && glSatLigado() ? " sat" : "") + '" id="pl-mapa" data-zk="pl' + esc(c.id + PLT.ver) + '">' + plMapa(n) + ZM_BOTOES + "</div>" +
+    '<div class="linha pl-gps" id="pl-gps">' + plHtmlGps() + "</div></div>";
+  if (x && !soVer) {
+    const hoje = hojeISO();
+    const gira = x.modo === "marca" && x.ini && x.fim, ant = gira ? plSentidoAntes(n) : null;
+    if (x.modo === "marca") h += '<div class="pl-aqui"><button type="button" class="btn grande' + (x.ini ? "" : " pri") + '" data-a="pl-aqui" data-v="ini">' + (x.ini ? "Mudar começo" : ico("pin") + " Começou aqui") + "</button>" +
+      '<button type="button" class="btn grande' + (x.ini && !x.fim ? " pri" : "") + '" data-a="pl-aqui" data-v="fim">' + (x.fim ? "Mudar fim" : ico("pin") + " Parou aqui") + "</button></div>";
+    h += '<div id="pl-previa" aria-live="polite">' + plPrevia(n) + "</div>";
+    if (gira) h += '<div><label class="peq" style="display:block"><b>Girar a faixa</b> <span class="mut">(se ficou torta)</span><input type="range" id="pl-rumo" min="0" max="179" step="1" value="' + (x.rumo == null ? plRumoDe(x.ini, x.fim) : x.rumo) + '"></label>' +
+      '<div class="btns">' + (ant && ant.rumo !== x.rumo ? '<button type="button" class="btn peq" data-a="pl-rumo" data-v="' + ant.rumo + '">Igual ao dia ' + dataCurta(ant.data) + "</button>" : "") +
+      '<button type="button" class="btn peq" data-a="pl-rumo" data-v="" id="pl-reto"' + (x.rumo == null ? " hidden" : "") + ">Do começo para o fim</button></div></div>";
+    h += '<div class="cartao pad pilha" style="gap:12px"><div class="linha"><b class="cresce" style="font-size:18px">' + (x.id ? "Corrigir o dia" : "Marcar um dia") + '</b><input type="date" id="pl-data" aria-label="Dia do plantio" max="' + hoje + '" value="' + esc(x.data || "") + '"></div>' +
+      '<div class="linha" style="gap:14px">' + Object.keys(PL_QUEM).map(q => '<label class="chk"><input type="checkbox" data-pl-q="' + q + '"' + (x.quem.indexOf(q) >= 0 ? " checked" : "") + "> <span>" + PL_QUEM[q] + "</span></label>").join("") + "</div>" +
+      (x.modo === "arquivo" ? '<p class="peq mut" style="margin:0">A área deste dia veio de um arquivo, no computador.</p>' : seg("pl-modo", [["marca", "Começou e parou"], ["resto", "Tudo o que falta"]], x.modo, "Como marcar"));
+    if (x.modo === "marca") h += '<p class="peq mut" style="margin:0">“Começou aqui” e “Parou aqui” usam a bolinha azul do GPS. Também pode tocar no mapa e arrastar os pontos para acertar.</p>';
+    h += '<div class="btns"><button type="button" class="btn" data-a="pl-cancelar">' + (x.id ? "Cancelar" : "Descartar") + '</button><button type="button" class="btn pri" data-a="pl-salvar">Salvar este dia</button></div></div>';
+  } else {
+    h += '<div><b style="font-size:17px">' + esc(r.resumo) + "</b>" + (r.avisos.length ? '<p class="peq mut" style="margin:4px 0 0">' + r.avisos.map(esc).join(" ") + "</p>" : "") + "</div>";
+    h += soVer ? '<div class="nota">Para marcar um dia, escolha a gleba acima.</div>' : '<button type="button" class="btn pri grande largo" data-a="pl-novo">' + ico("mais") + " Marcar um dia</button>";
+  }
+  const ts = {}; plTrechos(c).forEach(t => { ts[t.id] = t; });
+  const fs = r.faixas.filter(f => ts[f.id] && (!PLT.ver || !f.gleba || f.gleba === PLT.ver));
+  if (fs.length && (!x || soVer)) h += '<div class="lista">' + fs.map(f => '<div class="item pl-dia"><i style="background:' + f.cor + '"></i><div class="cresce"><div class="t1">' + f.dia + "º dia · " + dataCurta(f.data) + (f.gleba ? ' <span class="gl">' + esc(f.gleba) + "</span>" : "") + '</div><div class="t2">' +
+      fmtNum(f.ha, 1) + " ha · " + esc(ts[f.id].quem.map(q => PL_QUEM[q]).join(" + ")) + '</div><div class="t2 pl-est">' + PL_ESTADO[plEstado(ts[f.id])] + "</div></div>" + (ts[f.id].pc ? "</div>" : '<button type="button" class="btn peq" data-a="pl-editar" data-id="' + esc(f.id) + '" aria-label="Editar ' + dataCurta(f.data) + '">Editar</button>' +
+      '<button type="button" class="btn-ico" data-a="pl-excluir" data-id="' + esc(f.id) + '" aria-label="Excluir ' + dataCurta(f.data) + '">' + ico("lixo") + "</button></div>")).join("") + "</div>";
+  return h + "</div>";
+}
+/* rumo do começo para o fim, em graus do norte (0 a 179: a faixa é a mesma nos dois sentidos) */
+function plRumoDe(a, b){ return Math.round((Math.atan2((b[0] - a[0]) * Math.cos(rad(a[1])), b[1] - a[1]) * 180 / Math.PI + 360) % 180) % 180; }
+/* o sentido do último dia marcado na mesma gleba: quase sempre o do dia seguinte é igual */
+function plSentidoAntes(n){
+  const x = n.rasc, gl = n.alvo.gleba ? normGleba(n.alvo.gleba) : "", l = plTrechos(n.c).filter(t => t.gleba === gl && t.modo === "marca" && t.id !== x.id && t.data <= x.data).sort((a, b) => a.data < b.data ? 1 : a.data > b.data ? -1 : num(b.em) - num(a.em))[0];
+  return l ? {data:l.data, rumo:l.rumo == null ? plRumoDe(l.ini, l.fim) : l.rumo} : null;
+}
+/* só o mapa e a conta (enquanto arrasta), sem refazer a tela */
+function plPintar(){
+  const n = plRefazer(), m = document.getElementById("pl-mapa"); if (!n || !m || !PLT.r) return;
+  const velho = m.querySelector("svg"), sat = velho.querySelector("#pl-sat"); velho.outerHTML = plMapa(n);
+  m.querySelector("#pl-sat").replaceWith(sat); zmAplicar(m);            /* a imagem já carregada fica: não pisca */
+  const p = document.getElementById("pl-previa"); if (p) p.innerHTML = plPrevia(n);
+  const x = n.rasc, g = document.getElementById("pl-rumo"), z = document.getElementById("pl-reto");
+  if (g && x.rumo == null) g.value = plRumoDe(x.ini, x.fim); if (z) z.hidden = x.rumo == null;
+}
+function plGpsMudou(){
+  const g = document.getElementById("pl-eu"), m = document.getElementById("pl-mapa"), t = document.getElementById("pl-gps");
+  if (m) PLT.z = zmEstado(m).k;
+  if (g) g.innerHTML = plEu(); if (t && !t.querySelector("details[open]")) t.innerHTML = plHtmlGps();
+}
+/* toque e arraste no mapa (chamados pelo zoom do mapa): fx, fy = fração da área mostrada */
+function plNaTela(fx, fy){ const v = document.getElementById("pl-svg").getAttribute("viewBox").split(/[\s,]+/).map(Number); return [v[0] + fx * v[2], v[1] + fy * v[3], v]; }
+function plToque(fx, fy){
+  const n = plAgora(), x = n && n.rasc; if (!x || n.soVer || x.modo !== "marca") return;
+  const q = plNaTela(fx, fy), p = PLT.deTela(q[0], q[1]);
+  if (!x.ini) x.ini = p; else if (!x.fim) x.fim = p; else return;
+  vibrar(); salvar(); render();
+}
+function plArrastar(k, dx, dy, soltou){
+  const n = plAgora(), x = n && n.rasc; if (!x || !x[k]) return;
+  if (!PLT.arr) PLT.arr = {p:PLT.tela(x[k])};
+  const v = plNaTela(0, 0)[2]; x[k] = PLT.deTela(PLT.arr.p[0] + dx * v[2], PLT.arr.p[1] + dy * v[3]);
+  if (soltou) { PLT.arr = null; salvar(); }
+  if (!PLT.raf) PLT.raf = requestAnimationFrame(() => { PLT.raf = 0; plPintar(); });
+}
+async function plAcao(a, b, id){
+  const n = plAgora(); if (!n) return;
+  const x = n.rasc, v = b.dataset.v;
+  switch (a) {
+    case "pl-ver": PLT.ver = v; return render();
+    case "pl-quem": PLT.quem = v; return render();
+    case "pl-gps": DB.cfg.gpsLigado = true; salvar(); gpsLigar(); return render();
+    case "pl-novo": {
+      if (!n.alvo) return;
+      const ult = plTrechos(n.c).sort((p, q) => p.data < q.data ? 1 : p.data > q.data ? -1 : num(q.em) - num(p.em))[0];      /* os mesmos parentais do último dia */
+      n.alvo.plantioRasc = {data:hojeISO(), quem:ult ? ult.quem.slice() : [PLT.quem], modo:"marca", ini:null, fim:null, rumo:null}; salvar(); return render();
+    }
+    case "pl-modo": if (x) { x.modo = v; salvar(); render(); } return;
+    case "pl-rumo": if (x) { x.rumo = v === "" ? null : +v; salvar(); render(); } return;
+    case "pl-aqui": {
+      if (!x) return;
+      const f = gpsFresco(20000) || await gpsUmaVez(15000);
+      if (!f) { aviso("Ainda sem GPS. Toque no mapa para marcar.", null, 4000); return; }
+      x[v] = [+f.lon.toFixed(7), +f.lat.toFixed(7)]; vibrar(); salvar(); render();
+      const d = plLonge();
+      if (d > 100) aviso("Você está a " + fmtDist(d) + " do campo: confira o ponto no mapa.", null, 5000);
+      else if (f.acc > 30) aviso("GPS fraco (±" + Math.round(f.acc) + " m): confira o ponto no mapa.", null, 5000);
+      return;
+    }
+    case "pl-cancelar":
+      if (x && !x.id && (x.ini || x.fim) && !(await confirmar("Descartar este dia?", "O que você marcou agora some. Os dias já salvos ficam.", "Descartar", true))) return;
+      n.alvo.plantioRasc = null; salvar(); return render();
+    case "pl-salvar": {
+      if (!x) return;
+      const e = plConferir(x, hojeISO()) || PLT.erro; if (e) { aviso(e, null, 4000); return; }
+      const base = plBase(n.c), outros = plTrechos(n.c).filter(t => t.id !== x.id), novo = Object.assign({}, x, {k:"novo", gleba:n.alvo.gleba ? normGleba(n.alvo.gleba) : ""});
+      if (!x.quem.some(q => plCalcular(base, outros.concat([novo]), q, "").faixas.some(f => f.k === "novo" && f.ha > 0))) { aviso("Nada para pintar: fora do campo ou já plantado em outro dia.", null, 4500); return; }
+      const pc = plTiraDoPC(base, outros, novo); if (pc) { aviso("Essa área já foi lançada no PC no dia " + dataCurta(pc.data) + ". Para mudar, use o PC.", null, 6000); return; }
+      const l = n.alvo.plantio = n.alvo.plantio || [], velho = l.find(t => t.id === x.id), em = Date.now();
+      const t = {id:velho ? velho.id : uid(), data:x.data, quem:x.quem.slice(), modo:x.modo, ini:x.modo === "marca" ? x.ini : null, fim:x.modo === "marca" ? x.fim : null, rumo:x.modo === "marca" && x.rumo != null ? x.rumo : null,
+                 partes:x.modo === "arquivo" ? x.partes : [], origem:velho ? velho.origem : "celular", em:velho ? velho.em : em, alterado:em,
+                 viu:outros.filter(o => o.pc).map(o => o.id + "@" + o.versao), enviadoEm:velho ? num(velho.enviadoEm) : 0, seguroPC:velho ? num(velho.seguroPC) : 0};
+      if (velho) l[l.indexOf(velho)] = t; else l.push(t);
+      n.alvo.plantioRasc = null; salvar(); render(); aviso("Plantio do dia " + dataCurta(t.data) + (velho ? " corrigido" : " marcado"));
+      return;
+    }
+    case "pl-editar": {
+      const t = plTrechos(n.c).find(q => q.id === id); if (!t || t.pc) return;
+      const dono = campoPor(t.campoId);
+      if (dono.plantioRasc && !dono.plantioRasc.id && !(await confirmar("Há um dia em aberto", "Para corrigir o dia " + dataCurta(t.data) + ", o que você começou a marcar será descartado.", "Descartar e corrigir", true))) return;
+      PLT.ver = t.gleba; dono.plantioRasc = {id:t.id, data:t.data, quem:t.quem.slice(), modo:t.modo, ini:t.ini, fim:t.fim, rumo:t.rumo == null ? null : t.rumo, partes:t.partes || []}; salvar(); render(); window.scrollTo(0, 0);
+      return;
+    }
+    case "pl-excluir": {
+      const t = plTrechos(n.c).find(q => q.id === id); if (!t || t.pc) return;
+      if (!(await confirmar("Excluir o dia " + dataCurta(t.data) + "?", "Sai só da máscara de plantio" + (t.gleba ? " da gleba " + t.gleba : "") + ". Nada mais muda.", "Excluir", true))) return;
+      const dono = campoPor(t.campoId); dono.plantio = dono.plantio.filter(q => q.id !== id);
+      if (t.enviadoEm || t.seguroPC) (DB.plantioFora = DB.plantioFora || []).push({id:t.id, contrato:normContrato(dono.codigo), gleba:t.gleba, dono:plDono(dono), em:Math.max(Date.now(), num(t.alterado) + 1)});
+      salvar(); render(); aviso("Dia excluído da máscara");
+      return;
+    }
+  }
+}
+function secPlantio(c){
+  if (c.exemplo) return "";
+  const ts = plTrechos(c), x = c.plantioRasc, q = plUsados(ts)[0]; let res = "", txt = "";
+  if (ts.length) { try { const r = plCalcular(plBase(c), ts, q, c.gleba ? normGleba(c.gleba) : ""); res = fmtNum(r.feito / r.total * 100, 0) + "% · " + PL_QUEM[q].toLowerCase(); txt = r.resumo; } catch (e) {} }
+  if (x && !x.id) { res = "dia em aberto"; txt = "Dia " + dataCurta(x.data) + " em aberto: " + (!x.ini ? "falta marcar onde começou." : !x.fim ? "falta marcar onde parou." : "falta salvar."); }
+  return sec("sec-plantio", "Plantio por dia", esc(res), '<div class="pilha" style="gap:10px"><p class="peq mut" style="margin:0">' + esc(txt || "Mostra no mapa a área plantada em cada dia. É só para ver.") + '</p><div class="btns"><button class="btn pri" data-a="ir-plantio" data-id="' + c.id + '">' + ico("mapa") + (x ? " Continuar" : " Marcar e ver no mapa") + "</button></div></div>", {aberto:!!x});
 }
 
 /* ---------------------------------------------------------------- cópias de segurança */
@@ -7855,8 +8437,8 @@ window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); instal
 window.addEventListener("appinstalled", () => { instalarEvt = null; aviso("App instalado"); });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
-    if (["insp", "ponto", "mapa"].indexOf(S.tela) >= 0 && DB.cfg.gpsLigado && !GPS.sim) gpsLigar();
-    manterTelaAcesa(S.tela === "ponto" || S.tela === "insp");
+    if (["insp", "ponto", "mapa", "plantio"].indexOf(S.tela) >= 0 && DB.cfg.gpsLigado && !GPS.sim) gpsLigar();
+    manterTelaAcesa(S.tela === "ponto" || S.tela === "insp" || S.tela === "plantio");
     pintarTopo();
   } else if (!GPS.sim) { gpsParar(); if (GPS.estado !== "negado" && GPS.estado !== "bloqueado") GPS.estado = GPS.ult ? GPS.estado : "parado"; }
 });
@@ -7930,6 +8512,7 @@ async function iniciar(){
   } else { DB.versaoApp = VERSAO_APP; if (semeado || !local || anterior) gravarAgora(); }
   registrarPWA();
   setInterval(pintarTopo, 30000);
+  setInterval(() => { if (S.tela === "plantio" && !document.hidden && !plGpsVale()) plGpsMudou(); }, 5000);      /* posição velha fica cinza sozinha */
   if (copiaAtrasada()) setTimeout(() => aviso("Mais de 24 h sem cópia de segurança fora do app", {rotulo:"Salvar cópia", fn:salvarCopia}, 9000), 1500);
 }
 iniciar();
