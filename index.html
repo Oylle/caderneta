@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-u9EeBupyOaLkqPcAtGJxZmQYrBiH8MwFJG8zdPU/GSo='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://server.arcgisonline.com; connect-src 'self' http: https://server.arcgisonline.com; font-src 'self'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-dsy+RPL+VDF2kJf8XzQeqHplkeI5R1asbjvyL+YYgm8='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://server.arcgisonline.com; connect-src 'self' http: https://server.arcgisonline.com; font-src 'self'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#FFFFFF">
 <meta name="mobile-web-app-capable" content="yes">
@@ -3235,7 +3235,23 @@ const FORMAS = [
 const FORMA = {}; FORMAS.forEach(f => { FORMA[f[0]] = f; });
 const SENTIDO_PADRAO = 90;
 function formaPadrao(gleba){ return gleba ? "v" : "diamante"; }
+/* o campo tem uma reentrância que importa? (área bem menor que a do elástico em volta dele) */
+function reentrante(anel){
+  const ps = anel.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]).filter((p, i, t) => !i || p[0] !== t[i - 1][0] || p[1] !== t[i - 1][1]);
+  const volta = [];
+  [ps, ps.slice().reverse()].forEach(serie => {
+    const meia = [];
+    serie.forEach(p => {
+      while (meia.length >= 2) { const [a, b] = meia.slice(-2); if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0) break; meia.pop(); }
+      meia.push(p);
+    });
+    volta.push(...meia.slice(0, -1));
+  });
+  const soma = a => Math.abs(a.reduce((s, p, i) => { const q = a[(i || a.length) - 1]; return s + q[0] * p[1] - p[0] * q[1]; }, 0));
+  return soma(anel) < 0.93 * soma(volta);
+}
 function sentidoPadrao(aneis, gleba, forma){
+  if (aneis && !gleba) { const an = maiorAnel(aneis), f = reentrante(an) ? glFalhaXY(an) : null; if (f != null) return (((270 - f) % 360) + 360) % 360; }   // pivô incompleto: entra pelo lado que falta
   if (!gleba || !aneis) return SENTIDO_PADRAO;
   const d = divisa(aneis); if (!d) return SENTIDO_PADRAO;
   const [[x0, y0], [x1, y1]] = d;
@@ -3244,6 +3260,67 @@ function sentidoPadrao(aneis, gleba, forma){
   if ((c[0] - (x0 + x1) / 2) * nx + (c[1] - (y0 + y1) / 2) * ny < 0) { nx = -nx; ny = -ny; }
   const g = Math.atan2(ny, nx) * 180 / Math.PI + (forma === "v" ? 0 : 180);
   return ((Math.round(g * 1e6) / 1e6) % 360 + 360) % 360;
+}
+/* campo com um pedaço faltando: o trecho que sairia do campo dá a volta por dentro (porte de calor._contornar) */
+/* um ponto bem dentro do campo, para quando o centro cai fora dele ("L", ferradura) */
+function miolo(anel){
+  const xs = anel.map(p => p[0]), ys = anel.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  let melhor = centroide(anel), md = -1;
+  for (let i = 1; i < 24; i++) for (let j = 1; j < 24; j++) {
+    const p = [x0 + (x1 - x0) * i / 24, y0 + (y1 - y0) * j / 24];
+    if (!dentro(p, anel)) continue;
+    const q = glMaisPerto(anel, p), d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (d > md) { md = d; melhor = p; }
+  }
+  return melhor;
+}
+function contornar(verts, avancos, anel){
+  let a = anel.slice(), n = a.length;
+  if (n > 3 && a[0][0] === a[n - 1][0] && a[0][1] === a[n - 1][1]) { a.pop(); n--; }
+  const area2 = a.reduce((s, p, i) => { const q = a[(i + 1) % n]; return s + p[0] * q[1] - q[0] * p[1]; }, 0);
+  if (area2 < 0) a.reverse();
+  const d2 = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1]);
+  const livre = (p, q) => {
+    for (let i = 0; i < n; i++) {
+      const u = a[i], v = a[(i + 1) % n], den = (q[0] - p[0]) * (v[1] - u[1]) - (q[1] - p[1]) * (v[0] - u[0]);
+      if (Math.abs(den) < 1e-12) continue;
+      const t = ((u[0] - p[0]) * (v[1] - u[1]) - (u[1] - p[1]) * (v[0] - u[0])) / den;
+      const w = ((u[0] - p[0]) * (q[1] - p[1]) - (u[1] - p[1]) * (q[0] - p[0])) / den;
+      if (t > 1e-9 && t < 1 - 1e-9 && w >= 0 && w <= 1) return false;
+    }
+    return dentro([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], a);
+  };
+  if (verts.every((p, k) => !k || !(d2(verts[k - 1], p) > 0) || livre(verts[k - 1], p))) return [verts, avancos];
+  const folga = 0.06 * Math.sqrt(Math.abs(area2) / 2);
+  let quinas = [];                                 // os cantos para dentro, afastados da borda
+  for (let i = 0; i < n; i++) {
+    const u = a[(i || n) - 1], v = a[i], w = a[(i + 1) % n], e1 = [v[0] - u[0], v[1] - u[1]], e2 = [w[0] - v[0], w[1] - v[1]];
+    const l1 = Math.hypot(e1[0], e1[1]), l2 = Math.hypot(e2[0], e2[1]);
+    if (!(l1 > 0 && l2 > 0)) continue;
+    const giro = Math.atan2(e1[0] * e2[1] - e1[1] * e2[0], e1[0] * e2[0] + e1[1] * e2[1]);
+    if (giro >= -0.02) continue;
+    const bx = -e1[1] / l1 - e2[1] / l2, by = e1[0] / l1 + e2[0] / l2, lb = Math.hypot(bx, by) || 1;
+    for (const f of [folga, folga / 4]) { const p = [v[0] + bx / lb * f, v[1] + by / lb * f]; if (dentro(p, a)) { quinas.push([giro, i, p]); break; } }
+  }
+  quinas = quinas.sort((x, y) => x[0] - y[0] || x[1] - y[1]).slice(0, 60).map(x => x[2]);
+  const novos = [verts[0]], av = [];
+  for (let s = 0; s + 1 < verts.length; s++) {
+    const p = verts[s], q = verts[s + 1], meio = [];
+    if (d2(p, q) > 0 && !livre(p, q)) {
+      const nos = [p].concat(quinas, [q]), custo = nos.map(() => Infinity), veio = [], falta = new Set(nos.keys());
+      custo[0] = 0;
+      while (falta.size) {
+        let i = null; falta.forEach(k => { if (custo[k] < Infinity && (i === null || custo[k] < custo[i])) i = k; });
+        if (i === null || i === nos.length - 1) break;
+        falta.delete(i);
+        falta.forEach(j => { const c = custo[i] + d2(nos[i], nos[j]); if (c < custo[j] && livre(nos[i], nos[j])) { custo[j] = c; veio[j] = i; } });
+      }
+      for (let k = veio[nos.length - 1]; k; k = veio[k]) meio.unshift(nos[k]);
+    }
+    const trecho = [p].concat(meio, [q]), comp = trecho.slice(1).map((y, k) => d2(trecho[k], y)), soma = comp.reduce((x, y) => x + y, 0) || 1;
+    novos.push(...trecho.slice(1)); comp.forEach(c => av.push(avancos[s] * c / soma));
+  }
+  return [novos, av];
 }
 /* onde fica cada um dos n pontos, na ordem do caminhamento (porte de calor.caminho do PC) */
 function caminho(aneis, n, forma, graus, espelho){
@@ -3256,15 +3333,19 @@ function caminho(aneis, n, forma, graus, espelho){
   const s0 = Math.min.apply(null, ss), s1 = Math.max.apply(null, ss), l0 = Math.min.apply(null, ls), l1 = Math.max.apply(null, ls);
   const campo = s1 - s0; if (campo <= 0) return null;
   const volta = F[0] !== "reta";
-  const lm = (l0 + l1) / 2, lh = (l1 - l0) / 2, c = centroide(anel), sinal = espelho ? -1 : 1;
-  const verts = linha.map(([av, tv]) => {
+  const lm = (l0 + l1) / 2, lh = (l1 - l0) / 2, sinal = espelho ? -1 : 1;
+  let c = centroide(anel); if (!dentro(c, anel)) c = miolo(anel);
+  let verts = linha.map(([av, tv]) => {
     const lat = lm + sinal * av * lh, s = s0 + tv * campo;
     return puxar([s * ux + lat * rx, s * uy + lat * ry], anel, c);
   });
+  const antes = verts.length;
+  let adv = modo === "eixo" ? linha.slice(1).map((p, k) => Math.abs(p[1] - linha[k][1])) : verts.slice(1).map((p, k) => Math.hypot(p[0] - verts[k][0], p[1] - verts[k][1]));
+  [verts, adv] = contornar(verts, adv, anel);
   const andado = [0];
   for (let k = 1; k < verts.length; k++) andado.push(andado[k - 1] + Math.hypot(verts[k][0] - verts[k - 1][0], verts[k][1] - verts[k - 1][1]));
   let avanco;
-  if (modo === "eixo") { avanco = [0]; for (let k = 1; k < linha.length; k++) avanco.push(avanco[k - 1] + Math.abs(linha[k][1] - linha[k - 1][1])); }
+  if (modo === "eixo" || verts.length === antes) { avanco = [0]; adv.forEach(v => avanco.push(avanco[avanco.length - 1] + v)); }
   else avanco = andado;
   const total = avanco[avanco.length - 1] || 1, folga = total * 1e-9;
   const parados = []; for (let j = 0; j < avanco.length - 1; j++) if (avanco[j + 1] - avanco[j] <= folga) parados.push(j);
@@ -3383,6 +3464,144 @@ function glSetor(a, c, a0, vao){
   anel.forEach(p => { if (!out.length || Math.hypot(p[0] - out[out.length - 1][0], p[1] - out[out.length - 1][1]) > esc * 1e-9) out.push(p); });
   if (out.length > 1 && Math.hypot(out[0][0] - out[out.length - 1][0], out[0][1] - out[out.length - 1][1]) <= esc * 1e-9) out.pop();
   return out;
+}
+/* pivô incompleto: rumo do meio da falha, visto do centro (porte de glebas.rumo_da_falha) */
+function glRumoDaFalha(anelLL){
+  const c0 = centroLL([anelLL]), P = projetor(c0.lat, c0.lon);
+  return glFalhaXY(anelLL.map(p => P.xy(p[1], p[0])));
+}
+function glFalhaXY(a){
+  if (a.length > 3 && a[0][0] === a[a.length - 1][0] && a[0][1] === a[a.length - 1][1]) a = a.slice(0, -1);
+  const c = glCentroDoPivo(a), rs = [];
+  for (let g = 0; g < 360; g++) { const p = glNoRaio(a, c, (g + 0.5) * Math.PI / 180); rs.push(p ? Math.hypot(p[0] - c[0], p[1] - c[1]) : 0); }
+  const raio = rs.slice().sort((x, y) => x - y)[Math.floor(0.9 * rs.length)], vazio = rs.map(r => r < 0.6 * raio), cheio = rs.filter((r, i) => !vazio[i]);
+  if (vazio.every(v => v) || !vazio.some(v => v) || cheio.filter(r => Math.abs(r - raio) <= 0.1 * raio).length < 0.75 * cheio.length) return null;
+  const i0 = vazio.indexOf(false); let maior = 0, onde = 0, ini = null, tam = 0;
+  for (let k = 0; k <= 360; k++) {
+    const g = (i0 + k) % 360;
+    if (vazio[g] && k < 360) { if (ini === null) ini = g; tam++; }
+    else { if (tam > maior) { maior = tam; onde = ini; } ini = null; tam = 0; }
+  }
+  if (maior < 25) return null;
+  return Math.round((((90 - (onde + maior / 2)) % 360) + 360) % 360 * 10) / 10;
+}
+/* ---- gleba vinda de arquivo (porte de glebas.completar_partes) */
+const GL_FOLGA = 30;       // m: o arquivo desenhado um pouco por dentro do pivô encosta na borda
+function glBorda(a){
+  const s = [0];
+  a.forEach((p, i) => { const q = a[(i + 1) % a.length]; s.push(s[i] + Math.hypot(q[0] - p[0], q[1] - p[1])); });
+  const L = s[a.length];
+  const B = {s,
+    perto:p => {                                   // [distância, metros na borda, ponto]
+      let melhor = null;
+      for (let i = 0; i < a.length; i++) {
+        const [x0, y0] = a[i], [x1, y1] = a[(i + 1) % a.length], ex = x1 - x0, ey = y1 - y0, L2 = ex * ex + ey * ey;
+        const t = L2 <= 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - x0) * ex + (p[1] - y0) * ey) / L2));
+        const q = [x0 + ex * t, y0 + ey * t], d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        if (!melhor || d < melhor[0]) melhor = [d, s[i] + Math.sqrt(L2) * t, q];
+      }
+      return melhor;
+    },
+    andar:(de, ate) => { const d = (((ate - de) % L) + L) % L; return d > L - 1e-6 ? 0 : d; },
+    entre:(de, ate) => { const vao = B.andar(de, ate);
+      return a.map((p, i) => [B.andar(de, s[i]), i]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).filter(x => x[0] > 1e-6 && x[0] < vao - 1e-6).map(x => a[x[1]]); }};
+  return B;
+}
+function glCortar(a, b, folga){
+  const B = glBorda(a);
+  const noVertice = p => {
+    let d = Infinity, v = 0;
+    a.forEach((q, i) => { const x = Math.hypot(q[0] - p[0], q[1] - p[1]); if (x < d) { d = x; v = i; } });
+    if (d <= folga) return [a[v], B.s[v]];
+    const r = B.perto(p);
+    return r[0] <= folga ? [r[2], r[1]] : [p, null];
+  };
+  const pts = b.map(noVertice); let nos = [];
+  pts.forEach(([u, su], k) => {
+    const v = pts[(k + 1) % pts.length][0]; nos.push([u, su]);
+    const cruz = [];
+    for (let i = 0; i < a.length; i++) {
+      const p = a[i], q = a[(i + 1) % a.length], den = (v[0] - u[0]) * (q[1] - p[1]) - (v[1] - u[1]) * (q[0] - p[0]);
+      if (Math.abs(den) < 1e-12) continue;
+      const t = ((p[0] - u[0]) * (q[1] - p[1]) - (p[1] - u[1]) * (q[0] - p[0])) / den;
+      const w = ((p[0] - u[0]) * (v[1] - u[1]) - (p[1] - u[1]) * (v[0] - u[0])) / den;
+      if (t > 1e-6 && t < 1 - 1e-6 && w >= -1e-9 && w <= 1 + 1e-9) cruz.push([t, [u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t], B.s[i] + (B.s[i + 1] - B.s[i]) * w]);
+    }
+    cruz.sort((x, y) => x[0] - y[0]).forEach(x => nos.push([x[1], x[2]]));
+  });
+  nos = nos.filter((n, k) => { const o = nos[(k || nos.length) - 1]; return Math.hypot(n[0][0] - o[0][0], n[0][1] - o[0][1]) > 0.01; });
+  const n = nos.length;
+  if (n < 3) return null;
+  const tipos = nos.map(([u, su], k) => {
+    const [v, sv] = nos[(k + 1) % n], corda = Math.hypot(v[0] - u[0], v[1] - u[1]);
+    const rente = su !== null && sv !== null && B.andar(su, sv) <= 1.5 * corda + 2 * folga &&
+      [0.25, 0.5, 0.75].every(f => B.perto([u[0] + (v[0] - u[0]) * f, u[1] + (v[1] - u[1]) * f])[0] <= folga);
+    return rente ? "borda" : dentro([(u[0] + v[0]) / 2, (u[1] + v[1]) / 2], a) ? "dentro" : "fora";
+  });
+  if (nos.every(x => x[1] === null)) return null;
+  const k0 = nos.findIndex(x => x[1] !== null), cortes = [];
+  let atual = null;
+  for (let j = 0; j < n; j++) {
+    const k = (k0 + j) % n, [u, su] = nos[k], [v, sv] = nos[(k + 1) % n];
+    if (tipos[k] !== "dentro") { atual = null; continue; }
+    if (!atual) atual = [su !== null ? su : B.perto(u)[1], [u]];
+    atual[1].push(v);
+    if (sv !== null || tipos[(k + 1) % n] !== "dentro") { cortes.push([atual[0], sv !== null ? sv : B.perto(v)[1], atual[1]]); atual = null; }
+  }
+  const faces = cs => {
+    const usados = new Set(), out = [];
+    for (let i0 = 0; i0 < cs.length; i0++) {
+      if (usados.has(i0)) continue;
+      const face = [], quais = []; let i = i0;
+      while (!usados.has(i)) {
+        usados.add(i); quais.push(i);
+        const [, sf, ps] = cs[i]; face.push(...ps);
+        let prox = 0, md = Infinity;
+        cs.forEach((c, j) => { const d = B.andar(sf, c[0]); if (d < md || (d === md && j === i0)) { md = d; prox = j; } });
+        i = prox; face.push(...B.entre(sf, cs[i][0]));
+      }
+      out.push([face.filter((p, k) => { const o = face[(k || face.length) - 1]; return Math.hypot(p[0] - o[0], p[1] - o[1]) > 0.01; }), quais]);
+    }
+    return out;
+  };
+  const total = Math.abs(areaPol(a));
+  const lasca = f => {
+    if (f.length < 3) return true;
+    const ar = Math.abs(areaPol(f)), per = f.reduce((s, p, k) => { const o = f[(k || f.length) - 1]; return s + Math.hypot(p[0] - o[0], p[1] - o[1]); }, 0);
+    return ar < 0.01 * total || 2 * ar / per < 0.7 * folga;
+  };
+  let ida = cortes, volta = cortes.map(([si, sf, ps]) => [sf, si, ps.slice().reverse()]), sobra = faces(volta);
+  const fora = new Set();
+  sobra.forEach(([f, quais]) => { if (lasca(f)) quais.forEach(i => fora.add(i)); });
+  if (fora.size) {                                 // as frestas passam para a parte do arquivo
+    ida = ida.filter((c, i) => !fora.has(i)); volta = volta.filter((c, i) => !fora.has(i)); sobra = faces(volta);
+  }
+  if (!cortes.length && tipos.every(t => t === "fora")) return null;
+  if (!ida.length) return [a.slice(), []];
+  const parte = faces(ida).map(x => x[0]).reduce((m, f) => (f.length >= 3 && Math.abs(areaPol(f)) > (m.length >= 3 ? Math.abs(areaPol(m)) : 0)) ? f : m, []);
+  return [parte, sobra.map(x => x[0]).filter(f => !lasca(f))];
+}
+function glCompletar(anelLL, partesLL, folga){
+  folga = folga || GL_FOLGA;
+  const c0 = centroLL([anelLL]), P = projetor(c0.lat, c0.lon);
+  const anti = anel => { let a = anel.map(p => P.xy(p[1], p[0]));
+    if (a.length > 3 && a[0][0] === a[a.length - 1][0] && a[0][1] === a[a.length - 1][1]) a = a.slice(0, -1);
+    return areaPol(a) < 0 ? a.reverse() : a; };
+  const ll = a => a.map(p => { const q = P.ll(p[0], p[1]); return [+q.lon.toFixed(7), +q.lat.toFixed(7)]; });
+  const base = anti(anelLL), bs = partesLL.map(anti), saida = partesLL.map(p => p.slice()), tam = a => Math.abs(areaPol(a));
+  let regioes = [base], mexeu = false;
+  bs.map((b, i) => i).sort((i, j) => tam(bs[j]) - tam(bs[i]) || i - j).forEach(i => {
+    const b = bs[i];
+    if (b.length < 3 || (bs.length > 1 && tam(b) > 0.93 * tam(base)) || !regioes.length) return;
+    const conta = r => { const B = glBorda(r); return b.filter(p => dentro(p, r) || B.perto(p)[0] <= folga).length; };
+    let k = 0, mc = -1;
+    regioes.forEach((r, j) => { const q = conta(r); if (q > mc) { mc = q; k = j; } });
+    const res = glCortar(regioes[k], b, folga);
+    if (!res) return;
+    saida[i] = ll(res[0]); regioes.splice(k, 1, ...res[1]); mexeu = true;
+  });
+  const resto = mexeu ? regioes.slice().sort((a, b) => tam(b) - tam(a)) : [];
+  return {partes:saida, resto:resto.map(ll)};
 }
 function glRecortar(a, nx, ny, lim, menor){
   if (menor == null) menor = true;
@@ -7629,6 +7848,35 @@ function satImagens(P, deTela, tela, W, px){
   }
   return s;
 }
+/* "você está aqui" no desenho da divisão (mesma bolinha do plantio por dia) */
+function glEu(tela, k){
+  const u = GPS.ult; if (!u) return "";
+  const vale = plGpsVale(), t = tela([u.lon, u.lat]), x = t[0].toFixed(1), y = t[1].toFixed(1);
+  return (vale ? '<circle cx="' + x + '" cy="' + y + '" r="' + Math.min(300, (u.acc || 0) * k).toFixed(1) + '" fill="#2E9BFF" opacity=".25"/>' : "") +
+    '<circle cx="' + x + '" cy="' + y + '" r="6" fill="' + (vale ? "#2E9BFF" : "#8A94A3") + '" stroke="#fff" stroke-width="2.5"/>';
+}
+function glHtmlGps(anel){
+  const u = GPS.ult, est = GPS.estado;
+  let t, bt = "";
+  if (plGpsVale()) {
+    const P = projetor(u.lat, u.lon), a = anel.map(p => P.xy(p[1], p[0]));
+    const d = dentro([0, 0], a) ? 0 : Math.hypot(...glMaisPerto(a, [0, 0]));
+    t = "<b>Você está aqui</b> (bolinha azul) · ±" + Math.round(u.acc) + " m · " + (d ? "fora do campo, a " + fmtDist(d) : "dentro do campo");
+  } else if (est === "parado") { t = "GPS desligado."; bt = '<button type="button" class="btn peq" data-gl-gps>' + ico("mira") + " Ligar GPS</button>"; }
+  else if (["ok", "fraco", "ruim"].indexOf(est) >= 0) t = "GPS sem atualizar. A bolinha cinza é a última posição.";
+  else if (est === "pedindo" || est === "sem-sinal") t = "Procurando o GPS… fique a céu aberto.";
+  else t = "Sem GPS aqui.";
+  return '<span class="chip-gps ' + classeGPS() + '"><i></i></span><span class="cresce peq">' + t + "</span>" + bt;
+}
+/* liga a bolinha do diálogo ao GPS; devolve como desligar */
+function glAcompanhar(veu, ver){
+  const f = () => { const eu = veu.querySelector("#gl-eu"), linha = veu.querySelector("#gl-gps"), v = ver(); if (!v || !eu) return;
+    eu.innerHTML = glEu(v.tela, v.k); if (linha) linha.innerHTML = glHtmlGps(v.anel); };
+  GPS.ouvintes.push(f);
+  veu.addEventListener("click", e => { if (e.target.closest("[data-gl-gps]")) { gpsLigar(); f(); } });
+  f();
+  return () => { const i = GPS.ouvintes.indexOf(f); if (i >= 0) GPS.ouvintes.splice(i, 1); };
+}
 function svgGlebas(base, glebas, centro, rotulos){
   const c0 = centroLL(base), P = projetor(c0.lat, c0.lon), W = 300, pad = 14, sat = glSatLigado();
   const xy = q => P.xy(q[1], q[0]), todos = [].concat.apply([], base.map(a => a.map(xy)));
@@ -7653,10 +7901,11 @@ function svgGlebas(base, glebas, centro, rotulos){
       '<tspan x="' + m[0].toFixed(1) + '" dy="15" font-size="12" font-weight="600">' + fmtNum(g.areaHa, 1) + " ha</tspan></text>";
   });
   if (centro) { const m = tela(xy(centro)); s += '<circle cx="' + m[0].toFixed(1) + '" cy="' + m[1].toFixed(1) + '" r="4" fill="var(--tinta)" stroke="var(--sup)" stroke-width="1.5"/>'; }
+  s += '<g id="gl-eu">' + glEu(q => tela(xy(q)), k) + "</g>";
   s += '<text x="' + (W - 8) + '" y="16" text-anchor="end" font-size="12" font-weight="700" fill="' + (sat ? "#fff" : "var(--tinta3)") + '"' + (sat ? ' paint-order="stroke" stroke="#0E1726" stroke-width="3"' : "") + '>N ↑</text>';
   if (sat) s += '<text x="' + (W - 4) + '" y="' + (W - 4) + '" text-anchor="end" font-size="7" fill="#fff" paint-order="stroke" stroke="#0E1726" stroke-width="2">' + SAT_CREDITO + "</text>";
   s += "</svg>";
-  return {svg:s, deTela, P};
+  return {svg:s, deTela, P, tela:q => tela(xy(q)), k};
 }
 function glRumoTxt(r){ return Math.round(r) + "° (" + direcao(r) + ")"; }
 async function abrirDivisao(c, tipo){
@@ -7664,9 +7913,11 @@ async function abrirDivisao(c, tipo){
   const base = [maiorAnelLL(f.aneis)];
   const ant = c.divisao || {};
   const st = {modo:tipo === "meio" ? "meio" : (ant.modo === "faixas" ? "faixas" : "fatias"), n:tipo === "meio" ? 2 : Math.max(2, Math.min(4, num(ant.n) || 3)),
-              pct:Array.isArray(ant.pcts) ? ant.pcts.slice() : [], rumo:num(ant.rumo, 0), inverter:!!ant.inverter, res:null, erro:""};
+              pct:Array.isArray(ant.pcts) ? ant.pcts.slice() : [], rumo:num(ant.rumo, 0), girado:ant.rumo != null, inverter:!!ant.inverter, res:null, erro:""};
+  const falha = f.real ? glRumoDaFalha(base[0]) : null;     // pivô incompleto: o corte sai da falha
   if (tipo !== "meio" && !st.pct.length && st.n === 3) st.pct = ["10", "", ""];
   const calc = () => {
+    if (!st.girado) st.rumo = falha != null && st.modo !== "faixas" ? falha : 0;
     try { st.res = glDividir(base[0], {modo:st.modo, n:st.n, fracoes:st.pct.slice(0, st.n).map(v => (v === "" || v == null) ? null : v), rumo:st.rumo, inverter:st.inverter}); st.erro = ""; }
     catch (e) { st.res = null; st.erro = e.message || String(e); }
   };
@@ -7681,6 +7932,7 @@ async function abrirDivisao(c, tipo){
     }
     h += '<div class="linha" style="gap:8px"><span class="peq cresce">Fundo</span><div class="seg" role="group"><button type="button" data-gl-sat="1" aria-pressed="' + (DB.cfg.glSat !== false) + '">Satélite</button><button type="button" data-gl-sat="0" aria-pressed="' + (DB.cfg.glSat === false) + '">Sem fundo</button></div></div>';
     h += '<label class="peq" style="display:block">Rumo do corte: <b id="gl-rumo-t">' + glRumoTxt(st.rumo) + '</b><input id="gl-rumo" type="range" min="0" max="359" step="1" value="' + Math.round(st.rumo) + '" style="width:100%"></label>';
+    if (falha != null && st.modo !== "faixas") h += '<button type="button" class="btn peq" data-gl-falha>Começar na falha do pivô</button>';
     h += '<p class="peq mut" style="margin:0">Arraste no desenho para girar. Um toque troca ' + (st.modo === "meio" ? "qual lado é G1 e G2" : "o sentido (G1 passa para o outro lado)") + ".</p>";
     return h;
   };
@@ -7691,6 +7943,8 @@ async function abrirDivisao(c, tipo){
     veu.querySelector("#gl-leg").innerHTML = st.res ? esc(glResumo(st.res.glebas)) + " · total " + fmtNum(st.res.totalHa, 1) + " ha" : "";
     veu.querySelector("#gl-erro").textContent = st.erro;
     const t = veu.querySelector("#gl-rumo-t"); if (t) t.textContent = glRumoTxt(st.rumo);
+    const rg = veu.querySelector("#gl-rumo"); if (rg) rg.value = Math.round(st.rumo);
+    const lg = veu.querySelector("#gl-gps"); if (lg) lg.innerHTML = glHtmlGps(base[0]);
     const ap = veu.querySelector('.btns button[data-k="1"]'); if (ap) ap.disabled = !st.res;
   };
   const montar = veu => { veu.querySelector("#gl-ctl").innerHTML = htmlCtl(); pintar(veu); };
@@ -7707,7 +7961,7 @@ async function abrirDivisao(c, tipo){
       const p = pos(e); if (!moveu && Math.hypot(p[0] - ini[0], p[1] - ini[1]) < 8) return;
       moveu = true;
       const m = desenho.deTela(p[0], p[1]), cen = st.res && st.res.centro ? desenho.P.xy(st.res.centro[1], st.res.centro[0]) : centroide(base[0].map(q => desenho.P.xy(q[1], q[0])));
-      st.rumo = ((Math.atan2(m[0] - cen[0], m[1] - cen[1]) * 180 / Math.PI) + 360) % 360;
+      st.rumo = ((Math.atan2(m[0] - cen[0], m[1] - cen[1]) * 180 / Math.PI) + 360) % 360; st.girado = true;
       const rg = veu.querySelector("#gl-rumo"); if (rg) rg.value = Math.round(st.rumo);
       if (!raf) raf = requestAnimationFrame(() => { raf = 0; pintar(veu); });
     });
@@ -7715,17 +7969,20 @@ async function abrirDivisao(c, tipo){
     box.addEventListener("pointerup", fim);
     box.addEventListener("pointercancel", () => { ini = null; });
   };
+  let soltar = () => {};
   const r = await dialogo({titulo:tipo === "meio" ? "Dividir ao meio" : "Dividir por área", fecharFora:false,
-    html:'<div class="pilha" style="gap:10px"><div id="gl-desenho"></div><div id="gl-leg" class="peq" style="text-align:center;font-weight:600"></div>' +
+    html:'<div class="pilha" style="gap:10px"><div id="gl-desenho"></div><div id="gl-gps" class="linha pl-gps"></div><div id="gl-leg" class="peq" style="text-align:center;font-weight:600"></div>' +
       '<div id="gl-erro" class="peq" style="color:var(--r3);min-height:1em"></div><div id="gl-ctl" class="pilha" style="gap:8px"></div></div>',
     botoes:[{rotulo:"Cancelar", valor:null}, {rotulo:"Aplicar", classe:"pri", coletar:() => st.res ? st : null}],
     aoAbrir:veu => {
       montar(veu); ligarArraste(veu);
+      soltar = glAcompanhar(veu, () => desenho && {tela:desenho.tela, k:desenho.k, anel:base[0]});
       veu.addEventListener("input", e => {
-        if (e.target.id === "gl-rumo") { st.rumo = num(e.target.value); pintar(veu); }
+        if (e.target.id === "gl-rumo") { st.rumo = num(e.target.value); st.girado = true; pintar(veu); }
         else if (e.target.dataset.glP != null) { st.pct[+e.target.dataset.glP] = e.target.value; pintar(veu); }
       });
       veu.addEventListener("click", e => {
+        if (e.target.closest("[data-gl-falha]")) { st.girado = false; pintar(veu); return; }
         const b = e.target.closest("button[data-gl-n],button[data-gl-m],button[data-gl-sat]"); if (!b) return;
         if (b.dataset.glSat != null) { DB.cfg.glSat = b.dataset.glSat === "1"; salvar(); }
         if (b.dataset.glN) { st.n = +b.dataset.glN; if (st.pct.length > st.n) st.pct.length = st.n; }
@@ -7733,25 +7990,50 @@ async function abrirDivisao(c, tipo){
         montar(veu);
       });
     }});
+  soltar();
   if (!r || !r.res) return;
   await aplicarDivisao(c, r.res.glebas, {modo:r.modo, n:r.res.glebas.length, rumo:Math.round(r.rumo * 10) / 10, inverter:r.inverter,
     fracoes:r.res.fracoes, pcts:r.modo === "meio" ? [] : r.pct.slice(0, r.n)});
 }
 function maiorAnelLL(aneis){ return aneis.reduce((m, a) => areaHaLL(a) > areaHaLL(m) ? a : m, aneis[0]); }
 async function dividirPorPartes(c){
-  const arq = await escolherArquivo(".kml,.kmz,.geojson,.json,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz");
-  if (!arq) return;
-  let lista;
-  try { lista = await lerArquivoLimite(arq); } catch (e) { aviso(e.message || "Não consegui ler o arquivo"); return; }
-  if (!lista.length) { aviso("Nenhum polígono (área) no arquivo"); return; }
-  if (lista.length > 12) lista = lista.slice(0, 12);
-  const marc = lista.map((x, k) => x.gleba || (lista.length <= 4 ? GL_NOMES[k] : ""));
-  const base = lista.map(x => maiorAnelLL(x.aneis));
+  const ler = async () => {
+    const arq = await escolherArquivo(".kml,.kmz,.geojson,.json,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz");
+    if (!arq) return null;
+    let l;
+    try { l = await lerArquivoLimite(arq); } catch (e) { aviso(e.message || "Não consegui ler o arquivo"); return null; }
+    if (!l.length) { aviso("Nenhum polígono (área) no arquivo"); return null; }
+    return {nome:arq.name || "arquivo", lista:l};
+  };
+  const primeiro = await ler(); if (!primeiro) return;
+  /* com o limite do pivô, cada parte encosta na borda dele e o que o arquivo não cobre vira "Restante do pivô" */
+  const piv = c.gleba ? DB.campos.find(x => !x.gleba && normContrato(x.codigo) === normContrato(c.codigo)) : c;
+  const fp = piv && formaDoCampo(piv), limite = fp && fp.real ? maiorAnelLL(fp.aneis) : null;
+  let brutas = [], arquivos = [], lista = [], marc = [], base = [], restante = 0;
+  const juntar = a => {
+    arquivos.push(a.nome); brutas = brutas.concat(a.lista).slice(0, 12);
+    lista = brutas; restante = 0;
+    if (limite) {
+      const r = glCompletar(limite, brutas.map(x => maiorAnelLL(x.aneis)));
+      lista = brutas.map((x, k) => ({nome:x.nome, gleba:x.gleba, aneis:[r.partes[k]], areaHa:areaHaLL(r.partes[k])}))
+        .concat(r.resto.map(an => ({nome:"Restante do pivô", aneis:[an], areaHa:areaHaLL(an)})));
+      restante = r.resto.length;
+    }
+    const nomes = lista.map(x => normGleba(x.gleba)).map((n, k, t) => GL_NOMES.indexOf(n) >= 0 && t.indexOf(n) === k ? n : "");
+    const livres = GL_NOMES.filter(g => nomes.indexOf(g) < 0);
+    marc = nomes.map(n => n || (lista.length <= 4 ? livres.shift() || "" : ""));
+    base = lista.map(x => maiorAnelLL(x.aneis));
+  };
+  juntar(primeiro);
+  let desenho = null, soltar = () => {};
+  const molde = limite ? [limite] : null;
   const pintar = veu => {
     let erro = "", gl = [];
     try { gl = glMarcarPartes(lista.map((x, k) => ({aneis:x.aneis, gleba:marc[k]}))); } catch (e) { erro = e.message; }
-    const d = svgGlebas(base, lista.map((x, k) => ({anel:base[k], gleba:marc[k], areaHa:x.areaHa})), null);
-    veu.querySelector("#gl-desenho").innerHTML = d.svg;
+    desenho = svgGlebas(molde || base, lista.map((x, k) => ({anel:base[k], gleba:marc[k], areaHa:x.areaHa})), null);
+    veu.querySelector("#gl-desenho").innerHTML = desenho.svg;
+    veu.querySelector("#gl-gps").innerHTML = glHtmlGps((molde || base)[0]);
+    veu.querySelector("#gl-arqs").textContent = arquivos.join(", ") + ": " + brutas.length + " parte(s)." + (restante ? " O que sobrou do pivô entrou como outra gleba. Há outra em outro arquivo? Junte também." : "");
     veu.querySelector("#gl-erro").textContent = erro || (gl.length ? "" : "Marque pelo menos uma parte.");
     veu.querySelector("#gl-leg").textContent = gl.length ? glResumo(gl) : "";
     veu.querySelector("#gl-lista").innerHTML = lista.map((x, k) => '<div class="linha" style="gap:8px"><span class="cresce peq">' + esc(x.nome || "parte " + (k + 1)) + " · " + fmtNum(x.areaHa, 1) + ' ha</span><select data-gl-s="' + k + '">' +
@@ -7762,15 +8044,22 @@ async function dividirPorPartes(c){
     }));
   };
   const ok = await dialogo({titulo:"Marcar partes prontas", fecharFora:false,
-    html:'<div class="pilha" style="gap:10px"><p class="peq mut" style="margin:0">' + esc(arq.name || "arquivo") + ": " + lista.length + " parte(s). Toque numa parte (ou escolha na lista) para dizer qual gleba é.</p>" +
-      '<div id="gl-desenho"></div><div id="gl-leg" class="peq" style="text-align:center;font-weight:600"></div><div id="gl-erro" class="peq" style="color:var(--r3);min-height:1em"></div><div id="gl-lista" class="pilha" style="gap:6px"></div></div>',
+    html:'<div class="pilha" style="gap:10px"><p class="peq mut" style="margin:0" id="gl-arqs"></p><p class="peq mut" style="margin:0">Toque numa parte (ou escolha na lista) para dizer qual gleba é.</p>' +
+      '<div id="gl-desenho"></div><div id="gl-gps" class="linha pl-gps"></div><div id="gl-leg" class="peq" style="text-align:center;font-weight:600"></div><div id="gl-erro" class="peq" style="color:var(--r3);min-height:1em"></div><div id="gl-lista" class="pilha" style="gap:6px"></div>' +
+      '<button type="button" class="btn peq" data-gl-juntar>Juntar outro arquivo…</button></div>',
     botoes:[{rotulo:"Cancelar", valor:null}, {rotulo:"Aplicar", classe:"pri", valor:true}],
-    aoAbrir:veu => { pintar(veu); veu.addEventListener("change", e => { if (e.target.dataset.glS != null) { marc[+e.target.dataset.glS] = e.target.value; pintar(veu); } }); }});
+    aoAbrir:veu => {
+      pintar(veu);
+      soltar = glAcompanhar(veu, () => desenho && {tela:desenho.tela, k:desenho.k, anel:(molde || base)[0]});
+      veu.addEventListener("change", e => { if (e.target.dataset.glS != null) { marc[+e.target.dataset.glS] = e.target.value; pintar(veu); } });
+      veu.addEventListener("click", async e => { if (!e.target.closest("[data-gl-juntar]")) return; const a = await ler(); if (a) { juntar(a); pintar(veu); } });
+    }});
+  soltar();
   if (!ok) return;
   let gl;
   try { gl = glMarcarPartes(lista.map((x, k) => ({aneis:x.aneis, gleba:marc[k]}))); } catch (e) { aviso(e.message); return; }
   if (!gl.length) return;
-  await aplicarDivisao(c, gl, {modo:"partes", n:gl.length, arquivo:arq.name || ""});
+  await aplicarDivisao(c, gl, {modo:"partes", n:gl.length, arquivo:arquivos.join(", ")});
 }
 /* grava a divisão: um campo por gleba (os que já existem ficam com o mesmo id — e as inspeções) */
 async function aplicarDivisao(c, glebas, par){
@@ -8110,7 +8399,7 @@ function plMapa(n){
   s += '<rect width="' + W + '" height="' + H + '" fill="' + (sat ? "#5d6b55" : "var(--sup3)") + '"/><g id="pl-sat"></g>';
   if (!sat) r.grupos.forEach(g => g.poligonos.forEach(pol => { s += '<polygon points="' + pol[0].map(F).join(" ") + '" fill="var(--campo)"/>'; }));
   /* o primeiro dia por cima: onde dois se cruzam, a área é dele */
-  r.grupos.forEach((g, i) => { if (g.faixas.length) s += '<g clip-path="url(#pl-c' + i + ')"><g filter="url(#pl-f)">' + g.faixas.slice().reverse().map(kk => { const f = de[kk];
+  r.grupos.forEach((g, i) => { if (g.faixas.length) s += '<g clip-path="url(#pl-c' + i + ')" opacity="0.55"><g filter="url(#pl-f)">' + g.faixas.slice().reverse().map(kk => { const f = de[kk];
     return f.poligonos.map(a => '<polygon points="' + a.map(F).join(" ") + '" fill="' + f.cor + '"' + (f.modo === "arquivo" ? ' stroke="' + f.cor + '" stroke-width="' + (2 * b).toFixed(1) + '"' : "") + "/>").join(""); }).join("") + "</g></g>"; });
   r.grupos.forEach(g => g.poligonos.forEach(pol => { s += '<polygon points="' + pol[0].map(F).join(" ") + '" fill="none" stroke="' + (sat ? "#fff" : "var(--tinta2)") + '" stroke-width="3" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>'; }));
   const marca = x && x.modo === "marca";
